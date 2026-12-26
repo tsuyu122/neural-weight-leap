@@ -18,9 +18,15 @@ Across **four zero-shot scaled benchmarks** (`WideCNN 1.5M`, `ResNetTiny 4.0M` o
 
 ---
 
-## 1. Related Work & Motivation
+## 1. Related Work, Motivation & Experimental Progression (v1 → v2 → v3)
 
-This project synthesizes three recent threads in optimization research:
+This project evolved across three structured stages, all archived under `results/`:
+
+- **Stage 1 (`results/v1_trajectory_editor/`):** A parameter-wise weight editor (`213K` params) trained on step-by-step deltas of `CompactCNN` (`207K` params, FashionMNIST). Proved three foundational facts: (1) feeding `loss` and `perplexity` reduced open-loop drift by **3.5×** (`1.325` over 600 steps vs `2.077` over 400 steps without metrics, preserving `+18 pp` test accuracy); (2) a gradient-free editor trained only on the first half (`0..199`) fails to damp late-stage steps (`5.3×` worse drift), whereas the gradient-informed baseline generalizes seamlessly to `88.9%` acc; (3) in a **90% gradient-free coasting** regime (`23` real steps + `177` free editor steps) on unseen `seed=999`, the editor outperformed both `Real-Only` and naive `ConstMom` (`loss 0.7268` vs `0.7656`, `+1.29%` acc).
+- **Stage 2 (`results/v2_imitation_leap/`):** Replaced the heavy per-parameter MLP with a `25K`-param two-level hierarchical architecture (`TensorController` + `ParamMicroMLP`, zero hardcoded tensor IDs) predicting `K=8` leaps alongside **Muon** and **YOCO** up to `13.5M` params. Confirmed `<2%` editor overhead at `13.5M`, but revealed that pure delta imitation (`cos ≈ 0.72`) leaves `~69%` orthogonal error, yielding only `0–8%` leap acceptance near the edge of stability.
+- **Stage 3 (`results/v3_scientific_proof/`):** Introduced direct `val_loss` meta-training (`torch.func.functional_call`) for both `NeuralOpt` (full optimizer replacement) and `Meta-Leap`, evaluated over 3 seeds across 4 scaled targets plus a 6-point empirical scaling curve (`207K → 44.9M → 7B`).
+
+This work synthesizes recent threads in optimization research:
 - **VeLO (*Versatile Learned Optimizers*, Google Research):** hierarchical per-tensor controller modulating lightweight per-parameter MLPs for task-agnostic generalization.
 - **NiNo / WNN (*Weight Nowcaster Networks*, 2024):** predicting multi-step future parameter states to bypass intermediate optimization steps.
 - **Leap+Verify (2026):** speculative weight extrapolation bounded by observed trajectory deltas and gated by a cheap held-out forward-pass verification step.
@@ -141,7 +147,8 @@ Log-log power-law fits $\log_{10}(t_{\text{ms}}) = b \log_{10}(P) + a$:
 
 ## 6. Reproducibility
 
-- Automated tests: `python -m unittest tests/test_v3_sanity.py -v` (6/6 passing).
+- Automated tests: `python -m unittest tests/test_v3_sanity.py -v` (6/6 passing, also run via GitHub Actions CI).
+- Zero-shot quickstart: `python examples/quickstart_zeroshot.py`.
 - Pre-trained frozen checkpoints (~107 KB each): `checkpoints/neural_opt_pure.pt`, `checkpoints/neural_opt_muon.pt`, `checkpoints/meta_leap_editor.pt`.
-- Raw summary data: `results_v3/results_v3_summary.json` and `results_v3/tables_summary.csv`.
-- Full run: `python run_v3.py --data-dir ./data --out-dir ./results_v3 --ckpt-dir ./checkpoints --seeds 101,202,303`.
+- Unified raw data: `results/unified_summary.json`, `results/v3_scientific_proof/results_v3_summary.json`, and `results/v3_scientific_proof/tables_summary.csv`.
+- Full run: `python run_v3.py --data-dir ./data --out-dir ./results/v3_scientific_proof --ckpt-dir ./checkpoints --seeds 101,202,303`.

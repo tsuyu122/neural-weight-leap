@@ -67,7 +67,7 @@ from src.neural_opt import (
     LiveNeuralOptimizer,
     train_neural_optimizer_2stage,
 )
-from run_v2 import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_ae_fns, make_cls_fns, make_lm_fns
+from src.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_ae_fns, make_cls_fns, make_lm_fns
 
 
 # ==============================================================================
@@ -650,8 +650,8 @@ def save_all_v3_figures(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=str, default="/content/data")
-    parser.add_argument("--out-dir", type=str, default="/content/results_v3")
-    parser.add_argument("--ckpt-dir", type=str, default="/content/checkpoints")
+    parser.add_argument("--out-dir", type=str, default="./results/v3_scientific_proof")
+    parser.add_argument("--ckpt-dir", type=str, default="./checkpoints")
     parser.add_argument("--seeds", type=str, default="101,202,303")
     args = parser.parse_args()
 

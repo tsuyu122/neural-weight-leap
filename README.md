@@ -28,13 +28,21 @@ Lower is better; the best result of each row is in bold.
 - **Meta-Leap** jumps were accepted 75.8% of the time on WideCNN, 100% on ResNetTiny and 50% on
   YOCO-Medium.
 
-Accuracy, perplexity and step counts are in the [report](PAPER_REPORT.md), and the raw data in
-[`results_v3_summary.json`](results_v3/results_v3_summary.json) and
-[`tables_summary.csv`](results_v3/tables_summary.csv).
+Accuracy, perplexity and step counts are in the [report](PAPER_REPORT.md), and the unified raw data across all three experimental stages in [`results/unified_summary.json`](results/unified_summary.json) (with main tables in [`results/v3_scientific_proof/tables_summary.csv`](results/v3_scientific_proof/tables_summary.csv)).
 
-![Validation loss against training time for each method](results_v3/fig1_v3_zeroshot_wallclock.png)
+![Validation loss against training time for each method](results/v3_scientific_proof/fig1_v3_zeroshot_wallclock.png)
 
 *Validation loss against training time, 3 seeds.*
+
+## Experimental Progression (v1 → v2 → v3)
+
+All results from the three iterations of this project are unified under [`results/`](results/):
+
+| Stage | Folder | What was tested | Key result |
+|---|---|---|---|
+| **v1** | [`results/v1_trajectory_editor/`](results/v1_trajectory_editor/) | Single-step weight editor (`213K` params) on `CompactCNN` (`207K`), cold/mid/half-trajectory tests, `loss/ppl` ablation, 90% gradient-free coasting | Adding `loss/ppl` cut open-loop drift by **3.5×**; 90% gradient-free coasting beat `Real-Only` and `ConstMom` on unseen seed `999` (`+1.29%` acc) |
+| **v2** | [`results/v2_imitation_leap/`](results/v2_imitation_leap/) | Hierarchical `25K`-param editor (`0` hardcoded tensor IDs) trained by delta imitation only (`K=8` leaps), scaled to `1.5M–13.5M` with Muon & YOCO | Confirmed `<2%` editor overhead at `13.5M`, but imitation-only leaps overshot steep valleys (`0–8%` acceptance) |
+| **v3** | [`results/v3_scientific_proof/`](results/v3_scientific_proof/) | Direct `val_loss` meta-training (`functional_call`) for `NeuralOpt-Pure`, `NeuralOpt-Muon`, and `Meta-Leap`, 3 seeds + `207K → 44.9M → 7B` scaling curve | `Meta-Leap` acceptance jumped to **50–100%**; `NeuralOpt-Pure` beat `AdamW` in wall-clock time on `ResNetTiny 4.0M` and `YOCO-Medium 13.5M` |
 
 ## How it works
 
@@ -82,13 +90,14 @@ There are two ways of using it:
 Python 3 with PyTorch 2, torchvision, NumPy and Matplotlib:
 
 ```bash
-pip install torch torchvision numpy matplotlib
+pip install -r requirements.txt
 ```
 
-Run the tests, which work on a CPU:
+Run the tests and the zero-shot quickstart example (both work on a CPU):
 
 ```bash
 python -m unittest tests/test_v3_sanity.py -v
+python examples/quickstart_zeroshot.py
 ```
 
 Run the full experiment, preferably on a GPU. FashionMNIST, CIFAR-10 and TinyShakespeare are
@@ -105,14 +114,17 @@ stay as they are.
 
 | Path | Content |
 |---|---|
-| `src/neural_opt.py` | NeuralOpt, the learned optimizer |
-| `src/editor.py` | Meta-Leap, the network that predicts the jumps |
-| `src/leap_runner.py` | Recording of training runs and the timed benchmark |
-| `src/muon.py`, `src/models.py` | Muon and the models used |
-| `run_v3.py` | The full experiment |
-| `run_v2.py` | Dataset loading and shared functions |
-| `checkpoints/` | The three trained networks, about 107 KB each |
-| `results_v3/` | Results and figures |
-| `results/` | Results of preliminary runs |
-| `tests/` | Six unit tests |
-| `PAPER_REPORT.md` | Technical report |
+| `src/neural_opt.py` | NeuralOpt, the learned optimizer (`25K` params) |
+| `src/editor.py` | Meta-Leap, the network that predicts multi-step jumps |
+| `src/datasets.py` | Shared dataset loaders (FashionMNIST, CIFAR-10, TinyShakespeare) |
+| `src/leap_runner.py` | Trajectory recording and wall-clock benchmark engine |
+| `src/muon.py`, `src/models.py` | Muon optimizer and target architectures (CNN, ResNet, Autoencoder, YOCO) |
+| `run_v3.py` | Main reproducible experiment script |
+| `examples/quickstart_zeroshot.py` | Minimal script loading a frozen checkpoint to train a new model |
+| `checkpoints/` | The three trained editors, about 107 KB each |
+| `results/` | Unified results across `v1_trajectory_editor/`, `v2_imitation_leap/`, `v3_scientific_proof/`, and `unified_summary.json` |
+| `scripts/legacy/` | Preliminary v2 experiment scripts |
+| `notebooks/` | Colab notebook (`neural_weight_leap_v3.ipynb`) |
+| `tests/` | Six unit tests (also run in GitHub Actions CI) |
+| `PAPER_REPORT.md` | Full technical report |
+| `LICENSE` | MIT License |

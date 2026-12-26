@@ -1,0 +1,1067 @@
+{
+  "overview": {
+    "description": "Unified results across all three experimental generations of Neural Weight Leap (v1 -> v2 -> v3).",
+    "v1_path": "results/v1_trajectory_editor/",
+    "v2_path": "results/v2_imitation_leap/",
+    "v3_path": "results/v3_scientific_proof/"
+  },
+  "v1_trajectory_editor": {
+    "config": {
+      "device": "cuda",
+      "gpu_name": "Tesla T4",
+      "model1_params": 206858,
+      "model1_tensors": 18,
+      "model2_gf_params": 213331,
+      "model2_grad_params": 214675,
+      "num_steps": 400,
+      "half_step": 200,
+      "lr": 0.0025,
+      "batch_size": 256,
+      "editor_iters": 2000,
+      "k_hist": 8,
+      "seed": 42,
+      "elapsed_seconds": 1410.28
+    },
+    "onestep_accuracy": {
+      "GF-Full (in-traj)": {
+        "first_half_cos": 0.8557795005664229,
+        "second_half_cos": 0.8517925497889519,
+        "first_half_rel_l2": 0.5046288998704916,
+        "second_half_rel_l2": 0.518256495784195,
+        "first_half_r2": 0.7308359280785176,
+        "second_half_r2": 0.721198487737543
+      },
+      "GF-Half (0..199 train)": {
+        "first_half_cos": 0.8574065036606043,
+        "second_half_cos": 0.8499704730510712,
+        "first_half_rel_l2": 0.503570734116894,
+        "second_half_rel_l2": 0.523634024021627,
+        "first_half_r2": 0.7323130038498415,
+        "second_half_r2": 0.7159526920946568
+      },
+      "GF-NoMetrics (in-traj)": {
+        "first_half_cos": 0.8521203703712672,
+        "second_half_cos": 0.847156189084053,
+        "first_half_rel_l2": 0.5115613569812438,
+        "second_half_rel_l2": 0.5252940365884524,
+        "first_half_r2": 0.7232022668925608,
+        "second_half_r2": 0.7126398061895591
+      },
+      "Grad-Full (in-traj)": {
+        "first_half_cos": 0.9989170923829078,
+        "second_half_cos": 0.9970086741447449,
+        "first_half_rel_l2": 0.04976159917717597,
+        "second_half_rel_l2": 0.07706422357761757,
+        "first_half_r2": 0.9974767619265574,
+        "second_half_r2": 0.9938796597945415
+      },
+      "GF-Multi (unseen seed)": {
+        "first_half_cos": 0.8520685397903435,
+        "second_half_cos": 0.8460829615592956,
+        "first_half_rel_l2": 0.510982927035074,
+        "second_half_rel_l2": 0.5268573179763433,
+        "first_half_r2": 0.7251270799214276,
+        "second_half_r2": 0.712666901518913
+      },
+      "Grad-Multi (unseen seed)": {
+        "first_half_cos": 0.9989774283766747,
+        "second_half_cos": 0.9972935986518859,
+        "first_half_rel_l2": 0.049807179332588374,
+        "second_half_rel_l2": 0.07366291691229698,
+        "first_half_r2": 0.9974495750842836,
+        "second_half_r2": 0.9944516620358246
+      }
+    },
+    "key_findings": {
+      "metrics_ablation_open_drift_600_with_metrics": 1.3254,
+      "metrics_ablation_open_drift_400_no_metrics": 2.0774,
+      "coasting_90pct_grad_free_unseen_seed999": [
+        {
+          "label": "Real-Only (10% steps = 33 grads)",
+          "summary": {
+            "real_steps": 23,
+            "free_steps": 0,
+            "final_probe_loss": 0.7655816078186035,
+            "final_probe_ppl": 2.1502446101237735,
+            "final_test_acc": 0.7128
+          }
+        },
+        {
+          "label": "GF-Coast (90% grad-free!)",
+          "summary": {
+            "real_steps": 23,
+            "free_steps": 177,
+            "final_probe_loss": 0.726844072341919,
+            "final_probe_ppl": 2.0685421263055854,
+            "final_test_acc": 0.7257
+          }
+        },
+        {
+          "label": "ConstMom-Coast (90% grad-free)",
+          "summary": {
+            "real_steps": 23,
+            "free_steps": 177,
+            "final_probe_loss": 0.765588641166687,
+            "final_probe_ppl": 2.1502597335957656,
+            "final_test_acc": 0.7128
+          }
+        }
+      ],
+      "grad_editor_half_traj_generalization_best_acc": 0.8891
+    }
+  },
+  "v2_imitation_leap": {
+    "config": {
+      "device": "cuda",
+      "gpu": "Tesla T4",
+      "bf16": true,
+      "leap_k": 8,
+      "leap_every_m": 6,
+      "editor_params": 25075,
+      "editor_iters": 2500,
+      "elapsed_sec": 1560.01
+    },
+    "v2_0_benchmarks": {
+      "WideCNN 1.5M (FashionMNIST 7x)": {
+        "target_loss": 0.3819,
+        "time_to_target": {
+          "AdamW": null,
+          "Muon+AdamW": 5.115,
+          "Muon + LinearLeap": 7.533,
+          "Muon + MultiTask-NeuralLeap": 8.166,
+          "Muon + SingleTask-NeuralLeap": 8.133
+        },
+        "summaries": [
+          {
+            "label": "AdamW",
+            "mode": "adamw",
+            "wall_sec": 22.015,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 143,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.362320245361328,
+            "end_val_loss": 0.49016358032226565,
+            "best_val_loss": 0.46260060119628904,
+            "best_val_ppl": 1.5881988909878277,
+            "best_val_acc": 0.8288,
+            "time_to_best_sec": 20.0368
+          },
+          {
+            "label": "Muon+AdamW",
+            "mode": "muon",
+            "wall_sec": 22.103,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 138,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.362320245361328,
+            "end_val_loss": 0.2918197536468506,
+            "best_val_loss": 0.27771080474853516,
+            "best_val_ppl": 1.3201043740846161,
+            "best_val_acc": 0.9002,
+            "time_to_best_sec": 20.8212
+          },
+          {
+            "label": "Muon + LinearLeap",
+            "mode": "muon_linear_leap",
+            "wall_sec": 22.109,
+            "leap_overhead_sec": 6.918,
+            "leap_overhead_pct": 31.29,
+            "real_steps": 95,
+            "leaps_attempted": 15,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.362320245361328,
+            "end_val_loss": 0.2971912803649902,
+            "best_val_loss": 0.2971912803649902,
+            "best_val_ppl": 1.34607275211182,
+            "best_val_acc": 0.8942,
+            "time_to_best_sec": 22.1088
+          },
+          {
+            "label": "Muon + MultiTask-NeuralLeap",
+            "mode": "muon_neural_leap",
+            "wall_sec": 22.096,
+            "leap_overhead_sec": 7.089,
+            "leap_overhead_pct": 32.08,
+            "real_steps": 87,
+            "leaps_attempted": 14,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.362320245361328,
+            "end_val_loss": 0.30707133483886717,
+            "best_val_loss": 0.30707133483886717,
+            "best_val_ppl": 1.3594379398995973,
+            "best_val_acc": 0.8887,
+            "time_to_best_sec": 22.0961
+          },
+          {
+            "label": "Muon + SingleTask-NeuralLeap",
+            "mode": "muon_neural_leap",
+            "wall_sec": 22.169,
+            "leap_overhead_sec": 7.09,
+            "leap_overhead_pct": 31.98,
+            "real_steps": 87,
+            "leaps_attempted": 14,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.362320245361328,
+            "end_val_loss": 0.30707133483886717,
+            "best_val_loss": 0.30707133483886717,
+            "best_val_ppl": 1.3594379398995973,
+            "best_val_acc": 0.8887,
+            "time_to_best_sec": 22.1686
+          }
+        ]
+      },
+      "ResNetTiny 2.8M (CIFAR-10 UNSEEN)": {
+        "target_loss": 1.3654,
+        "time_to_target": {
+          "AdamW": null,
+          "Muon+AdamW": 41.638,
+          "Muon + LinearLeap": null,
+          "Muon + MultiTask-NeuralLeap": null,
+          "Muon + SingleTask-NeuralLeap": null
+        },
+        "summaries": [
+          {
+            "label": "AdamW",
+            "mode": "adamw",
+            "wall_sec": 45.555,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 50,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.395190805196762,
+            "end_val_loss": 2.0472753643989563,
+            "best_val_loss": 2.0472753643989563,
+            "best_val_ppl": 7.746765213285869,
+            "best_val_acc": 0.2314453125,
+            "time_to_best_sec": 45.555
+          },
+          {
+            "label": "Muon+AdamW",
+            "mode": "muon",
+            "wall_sec": 45.454,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 49,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.395190805196762,
+            "end_val_loss": 1.3112404644489288,
+            "best_val_loss": 1.3112404644489288,
+            "best_val_ppl": 3.71077394156235,
+            "best_val_acc": 0.541259765625,
+            "time_to_best_sec": 45.4538
+          },
+          {
+            "label": "Muon + LinearLeap",
+            "mode": "muon_linear_leap",
+            "wall_sec": 45.658,
+            "leap_overhead_sec": 7.653,
+            "leap_overhead_pct": 16.76,
+            "real_steps": 41,
+            "leaps_attempted": 6,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.395190805196762,
+            "end_val_loss": 1.4251870065927505,
+            "best_val_loss": 1.4251870065927505,
+            "best_val_ppl": 4.158635462292046,
+            "best_val_acc": 0.501953125,
+            "time_to_best_sec": 45.6577
+          },
+          {
+            "label": "Muon + MultiTask-NeuralLeap",
+            "mode": "muon_neural_leap",
+            "wall_sec": 45.673,
+            "leap_overhead_sec": 8.302,
+            "leap_overhead_pct": 18.18,
+            "real_steps": 39,
+            "leaps_attempted": 6,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.395190805196762,
+            "end_val_loss": 1.384843423962593,
+            "best_val_loss": 1.384843423962593,
+            "best_val_ppl": 3.994200459772457,
+            "best_val_acc": 0.50439453125,
+            "time_to_best_sec": 45.6734
+          },
+          {
+            "label": "Muon + SingleTask-NeuralLeap",
+            "mode": "muon_neural_leap",
+            "wall_sec": 45.668,
+            "leap_overhead_sec": 8.306,
+            "leap_overhead_pct": 18.19,
+            "real_steps": 39,
+            "leaps_attempted": 6,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 2.395190805196762,
+            "end_val_loss": 1.384843423962593,
+            "best_val_loss": 1.384843423962593,
+            "best_val_ppl": 3.994200459772457,
+            "best_val_acc": 0.50439453125,
+            "time_to_best_sec": 45.6677
+          }
+        ]
+      },
+      "YOCO-Medium 6.8M (Shakespeare 14x)": {
+        "target_loss": 2.012,
+        "time_to_target": {
+          "AdamW": null,
+          "Muon+AdamW": 31.645,
+          "Muon + LinearLeap": 35.993,
+          "Muon + MultiTask-NeuralLeap": 41.556,
+          "Muon + SingleTask-NeuralLeap": 41.709
+        },
+        "summaries": [
+          {
+            "label": "AdamW",
+            "mode": "adamw",
+            "wall_sec": 50.113,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 175,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 5.751192092895508,
+            "end_val_loss": 2.2153778870900473,
+            "best_val_loss": 2.2151945432027182,
+            "best_val_ppl": 9.163191574856222,
+            "best_val_acc": null,
+            "time_to_best_sec": 48.6745
+          },
+          {
+            "label": "Muon+AdamW",
+            "mode": "muon",
+            "wall_sec": 50.253,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 144,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 5.751192092895508,
+            "end_val_loss": 1.8151668707529705,
+            "best_val_loss": 1.8151668707529705,
+            "best_val_ppl": 6.142101028957212,
+            "best_val_acc": null,
+            "time_to_best_sec": 50.253
+          },
+          {
+            "label": "Muon + LinearLeap",
+            "mode": "muon_linear_leap",
+            "wall_sec": 50.455,
+            "leap_overhead_sec": 6.268,
+            "leap_overhead_pct": 12.42,
+            "real_steps": 126,
+            "leaps_attempted": 21,
+            "leaps_accepted": 1,
+            "accept_rate": 0.0476,
+            "mean_accepted_scale": 0.136,
+            "start_val_loss": 5.751192092895508,
+            "end_val_loss": 1.8605067729949951,
+            "best_val_loss": 1.8605067729949951,
+            "best_val_ppl": 6.426992972759614,
+            "best_val_acc": null,
+            "time_to_best_sec": 50.4551
+          },
+          {
+            "label": "Muon + MultiTask-NeuralLeap",
+            "mode": "muon_neural_leap",
+            "wall_sec": 50.268,
+            "leap_overhead_sec": 8.011,
+            "leap_overhead_pct": 15.94,
+            "real_steps": 110,
+            "leaps_attempted": 18,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 5.751192092895508,
+            "end_val_loss": 1.9217544794082642,
+            "best_val_loss": 1.9217544794082642,
+            "best_val_ppl": 6.832936204742363,
+            "best_val_acc": null,
+            "time_to_best_sec": 50.268
+          },
+          {
+            "label": "Muon + SingleTask-NeuralLeap",
+            "mode": "muon_neural_leap",
+            "wall_sec": 50.367,
+            "leap_overhead_sec": 8.046,
+            "leap_overhead_pct": 15.97,
+            "real_steps": 110,
+            "leaps_attempted": 18,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "start_val_loss": 5.751192092895508,
+            "end_val_loss": 1.9217544794082642,
+            "best_val_loss": 1.9217544794082642,
+            "best_val_ppl": 6.832936204742363,
+            "best_val_acc": null,
+            "time_to_best_sec": 50.3675
+          }
+        ]
+      }
+    },
+    "v2_1_calibrated_benchmarks": {
+      "WideCNN 1.5M (FashionMNIST)": {
+        "target_adam": 0.5452,
+        "ttt_adam": {
+          "AdamW": 16.33,
+          "AdamW + NeuralLeap": null
+        },
+        "target_muon": 0.3209,
+        "ttt_muon": {
+          "Muon+AdamW": 14.036,
+          "Muon + LinearLeap": 14.592,
+          "Muon + NeuralLeap": 16.105
+        },
+        "summaries": [
+          {
+            "label": "AdamW",
+            "wall_sec": 18.11,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 117,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 0.5152187438964844,
+            "best_val_ppl": 1.674004640048513,
+            "best_val_acc": 0.8106,
+            "time_to_best_sec": 18.11
+          },
+          {
+            "label": "AdamW + NeuralLeap",
+            "wall_sec": 18.062,
+            "leap_overhead_sec": 1.34,
+            "leap_overhead_pct": 7.42,
+            "real_steps": 101,
+            "leaps_attempted": 12,
+            "leaps_accepted": 1,
+            "accept_rate": 0.0833,
+            "mean_accepted_scale": 0.237,
+            "best_val_loss": 0.5549810623168945,
+            "best_val_ppl": 1.7419079967600766,
+            "best_val_acc": 0.7926,
+            "time_to_best_sec": 18.0615
+          },
+          {
+            "label": "Muon+AdamW",
+            "wall_sec": 18.106,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 113,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 0.2909065994262695,
+            "best_val_ppl": 1.3376396418053027,
+            "best_val_acc": 0.8941,
+            "time_to_best_sec": 18.1058
+          },
+          {
+            "label": "Muon + LinearLeap",
+            "wall_sec": 18.039,
+            "leap_overhead_sec": 0.807,
+            "leap_overhead_pct": 4.47,
+            "real_steps": 108,
+            "leaps_attempted": 13,
+            "leaps_accepted": 1,
+            "accept_rate": 0.0769,
+            "mean_accepted_scale": 0.033,
+            "best_val_loss": 0.3046546653747559,
+            "best_val_ppl": 1.3561565943027412,
+            "best_val_acc": 0.8884,
+            "time_to_best_sec": 15.0372
+          },
+          {
+            "label": "Muon + NeuralLeap",
+            "wall_sec": 18.119,
+            "leap_overhead_sec": 1.24,
+            "leap_overhead_pct": 6.84,
+            "real_steps": 98,
+            "leaps_attempted": 12,
+            "leaps_accepted": 1,
+            "accept_rate": 0.0833,
+            "mean_accepted_scale": 0.083,
+            "best_val_loss": 0.3020972213745117,
+            "best_val_ppl": 1.3526927309634629,
+            "best_val_acc": 0.8902,
+            "time_to_best_sec": 18.119
+          }
+        ]
+      },
+      "ResNetTiny 4.0M (CIFAR-10 UNSEEN)": {
+        "target_adam": 2.106,
+        "ttt_adam": {
+          "AdamW": 29.399,
+          "AdamW + NeuralLeap": 32.111
+        },
+        "target_muon": 1.4244,
+        "ttt_muon": {
+          "Muon+AdamW": 33.468,
+          "Muon + LinearLeap": 35.409,
+          "Muon + NeuralLeap": null
+        },
+        "summaries": [
+          {
+            "label": "AdamW",
+            "wall_sec": 35.496,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 39,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 2.0759552717208862,
+            "best_val_ppl": 7.972158400193985,
+            "best_val_acc": 0.20849609375,
+            "time_to_best_sec": 35.4964
+          },
+          {
+            "label": "AdamW + NeuralLeap",
+            "wall_sec": 35.747,
+            "leap_overhead_sec": 1.726,
+            "leap_overhead_pct": 4.83,
+            "real_steps": 36,
+            "leaps_attempted": 4,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 2.0683129727840424,
+            "best_val_ppl": 7.911464996493335,
+            "best_val_acc": 0.22216796875,
+            "time_to_best_sec": 35.7474
+          },
+          {
+            "label": "Muon+AdamW",
+            "wall_sec": 35.31,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 38,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 1.3943904042243958,
+            "best_val_ppl": 4.032515618738156,
+            "best_val_acc": 0.49951171875,
+            "time_to_best_sec": 35.31
+          },
+          {
+            "label": "Muon + LinearLeap",
+            "wall_sec": 35.646,
+            "leap_overhead_sec": 1.317,
+            "leap_overhead_pct": 3.69,
+            "real_steps": 37,
+            "leaps_attempted": 4,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 1.4211304485797882,
+            "best_val_ppl": 4.1417998866159085,
+            "best_val_acc": 0.494873046875,
+            "time_to_best_sec": 35.6455
+          },
+          {
+            "label": "Muon + NeuralLeap",
+            "wall_sec": 35.448,
+            "leap_overhead_sec": 1.788,
+            "leap_overhead_pct": 5.04,
+            "real_steps": 35,
+            "leaps_attempted": 4,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 1.4317545592784882,
+            "best_val_ppl": 4.186037403143194,
+            "best_val_acc": 0.480712890625,
+            "time_to_best_sec": 35.4481
+          }
+        ]
+      },
+      "YOCO-Medium 13.5M (Shakespeare)": {
+        "target_adam": 2.4281,
+        "ttt_adam": {
+          "AdamW": 36.949,
+          "AdamW + NeuralLeap": null
+        },
+        "target_muon": 1.9177,
+        "ttt_muon": {
+          "Muon+AdamW": 38.434,
+          "Muon + LinearLeap": 39.736,
+          "Muon + NeuralLeap": null
+        },
+        "summaries": [
+          {
+            "label": "AdamW",
+            "wall_sec": 40.049,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 140,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 2.398132642110189,
+            "best_val_ppl": 11.00261137234757,
+            "best_val_acc": null,
+            "time_to_best_sec": 40.0493
+          },
+          {
+            "label": "AdamW + NeuralLeap",
+            "wall_sec": 40.04,
+            "leap_overhead_sec": 3.226,
+            "leap_overhead_pct": 8.06,
+            "real_steps": 114,
+            "leaps_attempted": 14,
+            "leaps_accepted": 1,
+            "accept_rate": 0.0714,
+            "mean_accepted_scale": 0.02,
+            "best_val_loss": 2.4788235823313394,
+            "best_val_ppl": 11.927224763269843,
+            "best_val_acc": null,
+            "time_to_best_sec": 38.5093
+          },
+          {
+            "label": "Muon+AdamW",
+            "wall_sec": 40.275,
+            "leap_overhead_sec": 0.0,
+            "leap_overhead_pct": 0.0,
+            "real_steps": 116,
+            "leaps_attempted": 0,
+            "leaps_accepted": 0,
+            "accept_rate": 0.0,
+            "mean_accepted_scale": 0.0,
+            "best_val_loss": 1.8877171277999878,
+            "best_val_ppl": 6.604274743619737,
+            "best_val_acc": null,
+            "time_to_best_sec": 40.2753
+          },
+          {
+            "label": "Muon + LinearLeap",
+            "wall_sec": 40.278,
+            "leap_overhead_sec": 1.059,
+            "leap_overhead_pct": 2.63,
+            "real_steps": 112,
+            "leaps_attempted": 14,
+            "leaps_accepted": 2,
+            "accept_rate": 0.1429,
+            "mean_accepted_scale": 0.089,
+            "best_val_loss": 1.9126667976379395,
+            "best_val_ppl": 6.771121954489499,
+            "best_val_acc": null,
+            "time_to_best_sec": 40.2776
+          },
+          {
+            "label": "Muon + NeuralLeap",
+            "wall_sec": 40.095,
+            "leap_overhead_sec": 2.725,
+            "leap_overhead_pct": 6.8,
+            "real_steps": 97,
+            "leaps_attempted": 12,
+            "leaps_accepted": 1,
+            "accept_rate": 0.0833,
+            "mean_accepted_scale": 0.14,
+            "best_val_loss": 1.9586395819981892,
+            "best_val_ppl": 7.089675579332511,
+            "best_val_acc": null,
+            "time_to_best_sec": 40.0948
+          }
+        ]
+      }
+    }
+  },
+  "v3_scientific_proof": {
+    "config": {
+      "device": "cuda",
+      "gpu": "Tesla T4",
+      "bf16": true,
+      "seeds": [
+        101,
+        202,
+        303
+      ],
+      "neural_opt_pure_params": 25158,
+      "neural_opt_muon_params": 25174,
+      "meta_leap_params": 25075,
+      "elapsed_sec": 2626.69
+    },
+    "benchmarks": {
+      "WideCNN 1.5M (FashionMNIST 7x)": {
+        "AdamW": {
+          "best_loss_mean": 0.51252,
+          "best_loss_std": 0.00629,
+          "best_ppl_mean": 1.6695,
+          "best_ppl_std": 0.0105,
+          "best_acc_mean": 0.8083,
+          "best_acc_std": 0.00432,
+          "steps_mean": 107.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon+AdamW": {
+          "best_loss_mean": 0.29854,
+          "best_loss_std": 0.00493,
+          "best_ppl_mean": 1.3479,
+          "best_ppl_std": 0.0066,
+          "best_acc_mean": 0.89163,
+          "best_acc_std": 0.00192,
+          "steps_mean": 103.0,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Pure": {
+          "best_loss_mean": 0.54822,
+          "best_loss_std": 0.02163,
+          "best_ppl_mean": 1.7306,
+          "best_ppl_std": 0.0371,
+          "best_acc_mean": 0.79487,
+          "best_acc_std": 0.00886,
+          "steps_mean": 74.3,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Muon": {
+          "best_loss_mean": 0.33143,
+          "best_loss_std": 0.00487,
+          "best_ppl_mean": 1.393,
+          "best_ppl_std": 0.0068,
+          "best_acc_mean": 0.87887,
+          "best_acc_std": 0.00148,
+          "steps_mean": 72.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon + Meta-Leap": {
+          "best_loss_mean": 0.30664,
+          "best_loss_std": 0.01261,
+          "best_ppl_mean": 1.359,
+          "best_ppl_std": 0.0171,
+          "best_acc_mean": 0.88713,
+          "best_acc_std": 0.00422,
+          "steps_mean": 89.0,
+          "accept_rate_mean": 0.7576
+        }
+      },
+      "ResNetTiny 4.0M (CIFAR-10 19x)": {
+        "AdamW": {
+          "best_loss_mean": 2.16841,
+          "best_loss_std": 0.00635,
+          "best_ppl_mean": 8.7446,
+          "best_ppl_std": 0.0555,
+          "best_acc_mean": 0.17456,
+          "best_acc_std": 0.01807,
+          "steps_mean": 30.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon+AdamW": {
+          "best_loss_mean": 1.49516,
+          "best_loss_std": 0.00895,
+          "best_ppl_mean": 4.4602,
+          "best_ppl_std": 0.0398,
+          "best_acc_mean": 0.45793,
+          "best_acc_std": 0.01317,
+          "steps_mean": 30.0,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Pure": {
+          "best_loss_mean": 2.15022,
+          "best_loss_std": 0.01326,
+          "best_ppl_mean": 8.5875,
+          "best_ppl_std": 0.1134,
+          "best_acc_mean": 0.19425,
+          "best_acc_std": 0.00444,
+          "steps_mean": 25.7,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Muon": {
+          "best_loss_mean": 1.79111,
+          "best_loss_std": 0.04424,
+          "best_ppl_mean": 6.002,
+          "best_ppl_std": 0.2632,
+          "best_acc_mean": 0.36255,
+          "best_acc_std": 0.01964,
+          "steps_mean": 25.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon + Meta-Leap": {
+          "best_loss_mean": 1.55402,
+          "best_loss_std": 0.01288,
+          "best_ppl_mean": 4.7309,
+          "best_ppl_std": 0.0612,
+          "best_acc_mean": 0.44425,
+          "best_acc_std": 0.00905,
+          "steps_mean": 27.7,
+          "accept_rate_mean": 1.0
+        }
+      },
+      "YOCO-Medium 13.5M (Shakespeare 65x)": {
+        "AdamW": {
+          "best_loss_mean": 2.48657,
+          "best_loss_std": 0.00192,
+          "best_ppl_mean": 12.02,
+          "best_ppl_std": 0.0231,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 98.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon+AdamW": {
+          "best_loss_mean": 2.06663,
+          "best_loss_std": 0.00981,
+          "best_ppl_mean": 7.8985,
+          "best_ppl_std": 0.0774,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 81.0,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Pure": {
+          "best_loss_mean": 2.48081,
+          "best_loss_std": 0.00172,
+          "best_ppl_mean": 11.951,
+          "best_ppl_std": 0.0206,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 57.0,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Muon": {
+          "best_loss_mean": 2.35142,
+          "best_loss_std": 0.04971,
+          "best_ppl_mean": 10.5133,
+          "best_ppl_std": 0.5138,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 50.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon + Meta-Leap": {
+          "best_loss_mean": 2.15535,
+          "best_loss_std": 0.00345,
+          "best_ppl_mean": 8.6309,
+          "best_ppl_std": 0.0298,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 68.0,
+          "accept_rate_mean": 0.5
+        }
+      },
+      "WideConvAE 1.0M (CIFAR-10 MSE)": {
+        "AdamW": {
+          "best_loss_mean": 0.15676,
+          "best_loss_std": 0.01616,
+          "best_ppl_mean": 1.1699,
+          "best_ppl_std": 0.019,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 136.0,
+          "accept_rate_mean": 0.0
+        },
+        "Muon+AdamW": {
+          "best_loss_mean": 0.04341,
+          "best_loss_std": 0.00073,
+          "best_ppl_mean": 1.0444,
+          "best_ppl_std": 0.0008,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 132.0,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Pure": {
+          "best_loss_mean": 0.18798,
+          "best_loss_std": 0.01803,
+          "best_ppl_mean": 1.207,
+          "best_ppl_std": 0.0218,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 84.3,
+          "accept_rate_mean": 0.0
+        },
+        "NeuralOpt-Muon": {
+          "best_loss_mean": 0.07477,
+          "best_loss_std": 0.00338,
+          "best_ppl_mean": 1.0776,
+          "best_ppl_std": 0.0036,
+          "best_acc_mean": null,
+          "best_acc_std": null,
+          "steps_mean": 81.7,
+          "accept_rate_mean": 0.0
+        }
+      }
+    },
+    "scaling": {
+      "measured": [
+        {
+          "name": "CompactCNN (207k)",
+          "params": 206858,
+          "fwd_bwd_ms": 17.324,
+          "adamw_ms": 0.534,
+          "muon_ms": 4.959,
+          "neural_pure_ms": 44.577,
+          "neural_muon_ms": 48.305,
+          "overhead_pure_vs_adam_pct": 246.64,
+          "overhead_nmuon_vs_muon_pct": 194.53,
+          "peak_vram_mb": 3033.7
+        },
+        {
+          "name": "Mini-YOCO (804k)",
+          "params": 804096,
+          "fwd_bwd_ms": 14.78,
+          "adamw_ms": 0.934,
+          "muon_ms": 15.166,
+          "neural_pure_ms": 77.907,
+          "neural_muon_ms": 115.973,
+          "overhead_pure_vs_adam_pct": 489.86,
+          "overhead_nmuon_vs_muon_pct": 336.63,
+          "peak_vram_mb": 1083.2
+        },
+        {
+          "name": "WideCNN (1.5M)",
+          "params": 1520394,
+          "fwd_bwd_ms": 37.007,
+          "adamw_ms": 1.03,
+          "muon_ms": 7.158,
+          "neural_pure_ms": 63.682,
+          "neural_muon_ms": 70.251,
+          "overhead_pure_vs_adam_pct": 164.72,
+          "overhead_nmuon_vs_muon_pct": 142.86,
+          "peak_vram_mb": 1253.1
+        },
+        {
+          "name": "ResNetTiny (4.0M)",
+          "params": 4023626,
+          "fwd_bwd_ms": 220.027,
+          "adamw_ms": 1.406,
+          "muon_ms": 18.229,
+          "neural_pure_ms": 143.705,
+          "neural_muon_ms": 210.343,
+          "overhead_pure_vs_adam_pct": 64.26,
+          "overhead_nmuon_vs_muon_pct": 80.63,
+          "peak_vram_mb": 1384.1
+        },
+        {
+          "name": "YOCO-Medium (13.5M)",
+          "params": 13548288,
+          "fwd_bwd_ms": 134.203,
+          "adamw_ms": 4.587,
+          "muon_ms": 56.555,
+          "neural_pure_ms": 189.018,
+          "neural_muon_ms": 278.319,
+          "overhead_pure_vs_adam_pct": 132.89,
+          "overhead_nmuon_vs_muon_pct": 116.25,
+          "peak_vram_mb": 1970.4
+        },
+        {
+          "name": "YOCO-Large (35M)",
+          "params": 44878464,
+          "fwd_bwd_ms": 201.396,
+          "adamw_ms": 15.039,
+          "muon_ms": 265.179,
+          "neural_pure_ms": 486.022,
+          "neural_muon_ms": 775.909,
+          "overhead_pure_vs_adam_pct": 217.61,
+          "overhead_nmuon_vs_muon_pct": 109.46,
+          "peak_vram_mb": 4095.4
+        }
+      ],
+      "power_law_fits": {
+        "fwd_bwd": {
+          "slope_b": 0.5453,
+          "intercept_a": -1.7335,
+          "r2": 0.7504
+        },
+        "adamw": {
+          "slope_b": 0.609,
+          "intercept_a": -3.6545,
+          "r2": 0.9238
+        },
+        "muon": {
+          "slope_b": 0.7017,
+          "intercept_a": -3.1754,
+          "r2": 0.8728
+        },
+        "neural_pure": {
+          "slope_b": 0.4295,
+          "intercept_a": -0.6991,
+          "r2": 0.9321
+        },
+        "neural_muon": {
+          "slope_b": 0.4928,
+          "intercept_a": -0.9775,
+          "r2": 0.9078
+        }
+      },
+      "projections": [
+        {
+          "label": "100M",
+          "params": 100000000,
+          "fwd_bwd_ms": 425.5,
+          "adamw_ms": 16.5,
+          "muon_ms": 274.28,
+          "neural_pure_ms": 545.63,
+          "neural_muon_ms": 922.36,
+          "proj_overhead_pure_vs_adam_pct": 119.71,
+          "proj_overhead_nmuon_vs_muon_pct": 92.61
+        },
+        {
+          "label": "1B",
+          "params": 1000000000,
+          "fwd_bwd_ms": 1493.48,
+          "adamw_ms": 67.07,
+          "muon_ms": 1380.07,
+          "neural_pure_ms": 1466.9,
+          "neural_muon_ms": 2868.8,
+          "proj_overhead_pure_vs_adam_pct": 89.7,
+          "proj_overhead_nmuon_vs_muon_pct": 51.81
+        },
+        {
+          "label": "7B",
+          "params": 7000000000,
+          "fwd_bwd_ms": 4315.51,
+          "adamw_ms": 219.36,
+          "muon_ms": 5406.36,
+          "neural_pure_ms": 3383.53,
+          "neural_muon_ms": 7484.53,
+          "proj_overhead_pure_vs_adam_pct": 69.77,
+          "proj_overhead_nmuon_vs_muon_pct": 21.38
+        }
+      ]
+    },
+    "meta_ablation": {
+      "nopt_pure_learned_lr_2d": 0.019999998759075654,
+      "nopt_pure_learned_lr_1d": 0.002971719662224486,
+      "nopt_muon_learned_lr_2d": 0.020177463940879107,
+      "nopt_muon_learned_lr_1d": 0.0030235578963098923,
+      "leap_first10_delta": 0.25967552065849303,
+      "leap_last10_delta": -0.007881161570549012
+    }
+  }
+}

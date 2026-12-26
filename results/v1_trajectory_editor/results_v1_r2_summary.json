@@ -1,0 +1,244 @@
+{
+  "delta_autocorr": {
+    "mean": 0.6056817778802697,
+    "first_half": 0.6667309641093015,
+    "second_half": 0.5440159332044799
+  },
+  "traj_sgd_final": {
+    "probe": {
+      "loss": 0.38965898752212524,
+      "ppl": 1.4764772108712727,
+      "acc": 0.859375
+    },
+    "test": {
+      "loss": 0.38680498657226564,
+      "ppl": 1.4722693509832558,
+      "acc": 0.8608
+    }
+  },
+  "traj_sgd_midpoint": {
+    "probe_loss": 0.49908894300460815,
+    "probe_ppl": 1.6472198756850707,
+    "test_acc": 0.8171
+  },
+  "h1a_warmup": [
+    {
+      "label": "GF-SGD-Full (open)",
+      "summary": {
+        "start_probe_loss": 1.4824467897415161,
+        "end_probe_loss": 3.245797634124756,
+        "best_probe_loss": 1.4824467897415161,
+        "best_probe_ppl": 4.40370745587712,
+        "start_test_acc": 0.4056,
+        "end_test_acc": 0.1969,
+        "best_test_acc": 0.448,
+        "accept_rate": 1.0
+      }
+    },
+    {
+      "label": "GF-SGD-Full (line-search)",
+      "summary": {
+        "start_probe_loss": 1.4824467897415161,
+        "end_probe_loss": 1.4824467897415161,
+        "best_probe_loss": 1.4824467897415161,
+        "best_probe_ppl": 4.40370745587712,
+        "start_test_acc": 0.4056,
+        "end_test_acc": 0.4056,
+        "best_test_acc": 0.4056,
+        "accept_rate": 0.0
+      }
+    },
+    {
+      "label": "ConstMom \u03b2=0.90 (open)",
+      "summary": {
+        "start_probe_loss": 1.4824467897415161,
+        "end_probe_loss": 5.017404079437256,
+        "best_probe_loss": 1.4824467897415161,
+        "best_probe_ppl": 4.40370745587712,
+        "start_test_acc": 0.4056,
+        "end_test_acc": 0.2529,
+        "best_test_acc": 0.4056,
+        "accept_rate": 1.0
+      }
+    },
+    {
+      "label": "ConstMom \u03b2=0.90 (line-search)",
+      "summary": {
+        "start_probe_loss": 1.4824467897415161,
+        "end_probe_loss": 1.4824467897415161,
+        "best_probe_loss": 1.4824467897415161,
+        "best_probe_ppl": 4.40370745587712,
+        "start_test_acc": 0.4056,
+        "end_test_acc": 0.4056,
+        "best_test_acc": 0.4056,
+        "accept_rate": 0.0
+      }
+    },
+    {
+      "label": "Grad-SGD-Full (open, ceiling)",
+      "summary": {
+        "start_probe_loss": 1.4824467897415161,
+        "end_probe_loss": 0.3603958487510681,
+        "best_probe_loss": 0.3603958487510681,
+        "best_probe_ppl": 1.433896908532443,
+        "start_test_acc": 0.4056,
+        "end_test_acc": 0.8653,
+        "best_test_acc": 0.8653,
+        "accept_rate": 1.0
+      }
+    }
+  ],
+  "h1b_midpoint": [
+    {
+      "label": "GF-SGD-Full (open)",
+      "summary": {
+        "start_probe_loss": 0.4990690350532532,
+        "end_probe_loss": 0.6198229193687439,
+        "best_probe_loss": 0.4990690350532532,
+        "best_probe_ppl": 1.6471870832383309,
+        "start_test_acc": 0.8171,
+        "end_test_acc": 0.7624,
+        "best_test_acc": 0.8171,
+        "accept_rate": 1.0
+      }
+    },
+    {
+      "label": "GF-SGD-Full (line-search)",
+      "summary": {
+        "start_probe_loss": 0.4990690350532532,
+        "end_probe_loss": 0.4989330768585205,
+        "best_probe_loss": 0.4989330768585205,
+        "best_probe_ppl": 1.6469631498792394,
+        "start_test_acc": 0.8171,
+        "end_test_acc": 0.8164,
+        "best_test_acc": 0.8171,
+        "accept_rate": 0.04
+      }
+    },
+    {
+      "label": "GF-SGD-Half (open, OOD)",
+      "summary": {
+        "start_probe_loss": 0.4990690350532532,
+        "end_probe_loss": 0.8818005323410034,
+        "best_probe_loss": 0.4990690350532532,
+        "best_probe_ppl": 1.6471870832383309,
+        "start_test_acc": 0.8171,
+        "end_test_acc": 0.6828,
+        "best_test_acc": 0.8171,
+        "accept_rate": 1.0
+      }
+    },
+    {
+      "label": "GF-SGD-Half (line-search, OOD)",
+      "summary": {
+        "start_probe_loss": 0.4990690350532532,
+        "end_probe_loss": 0.499062180519104,
+        "best_probe_loss": 0.499062180519104,
+        "best_probe_ppl": 1.647175792576915,
+        "start_test_acc": 0.8171,
+        "end_test_acc": 0.8172,
+        "best_test_acc": 0.8172,
+        "accept_rate": 0.01
+      }
+    },
+    {
+      "label": "ConstMom \u03b2=0.90 (line-search)",
+      "summary": {
+        "start_probe_loss": 0.4990690350532532,
+        "end_probe_loss": 0.49869826436042786,
+        "best_probe_loss": 0.49869826436042786,
+        "best_probe_ppl": 1.646576467748425,
+        "start_test_acc": 0.8171,
+        "end_test_acc": 0.8167,
+        "best_test_acc": 0.8171,
+        "accept_rate": 0.02
+      }
+    },
+    {
+      "label": "Grad-SGD-Full (open, ceiling)",
+      "summary": {
+        "start_probe_loss": 0.4990690350532532,
+        "end_probe_loss": 0.46543261408805847,
+        "best_probe_loss": 0.36037856340408325,
+        "best_probe_ppl": 1.4338721233410492,
+        "start_test_acc": 0.8171,
+        "end_test_acc": 0.8294,
+        "best_test_acc": 0.8555,
+        "accept_rate": 1.0
+      }
+    }
+  ],
+  "h2_coasting": [
+    {
+      "label": "Real-Only (10% steps = 33 grads)",
+      "summary": {
+        "real_steps": 23,
+        "free_steps": 0,
+        "final_probe_loss": 0.7655816078186035,
+        "final_probe_ppl": 2.1502446101237735,
+        "final_test_acc": 0.7128
+      }
+    },
+    {
+      "label": "GF-Coast (90% grad-free!)",
+      "summary": {
+        "real_steps": 23,
+        "free_steps": 177,
+        "final_probe_loss": 0.726844072341919,
+        "final_probe_ppl": 2.0685421263055854,
+        "final_test_acc": 0.7257
+      }
+    },
+    {
+      "label": "ConstMom-Coast (90% grad-free)",
+      "summary": {
+        "real_steps": 23,
+        "free_steps": 177,
+        "final_probe_loss": 0.765588641166687,
+        "final_probe_ppl": 2.1502597335957656,
+        "final_test_acc": 0.7128
+      }
+    },
+    {
+      "label": "Real-Only (20% steps = 63 grads)",
+      "summary": {
+        "real_steps": 43,
+        "free_steps": 0,
+        "final_probe_loss": 0.6072826385498047,
+        "final_probe_ppl": 1.835437070218012,
+        "final_test_acc": 0.7661
+      }
+    },
+    {
+      "label": "GF-Coast (80% grad-free!)",
+      "summary": {
+        "real_steps": 43,
+        "free_steps": 157,
+        "final_probe_loss": 0.5916115045547485,
+        "final_probe_ppl": 1.8068978946358594,
+        "final_test_acc": 0.771
+      }
+    },
+    {
+      "label": "ConstMom-Coast (80% grad-free)",
+      "summary": {
+        "real_steps": 43,
+        "free_steps": 157,
+        "final_probe_loss": 0.6139247417449951,
+        "final_probe_ppl": 1.8476688099158591,
+        "final_test_acc": 0.7662
+      }
+    },
+    {
+      "label": "Full SGD+Mom (100% grads = 300)",
+      "summary": {
+        "real_steps": 200,
+        "free_steps": 0,
+        "final_probe_loss": 0.35135799646377563,
+        "final_probe_ppl": 1.4209959463884436,
+        "final_test_acc": 0.8676
+      }
+    }
+  ],
+  "elapsed_seconds": 314.92
+}
