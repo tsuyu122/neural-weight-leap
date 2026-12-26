@@ -1,0 +1,68 @@
+{
+  "YOCO-Medium-13.5M": {
+    "AdamW": {
+      "ms_total": 84.56,
+      "ms_opt": 5.02,
+      "ms_fb": 79.54
+    },
+    "NorMuon (5-step)": {
+      "ms_total": 137.05,
+      "ms_opt": 59.5,
+      "ms_fb": 77.55
+    },
+    "NWL-1 Triton R2 (5-step)": {
+      "ms_total": 159.1,
+      "ms_opt": 78.54,
+      "ms_fb": 80.57
+    },
+    "NWL-1 Triton R2 (3-step PE)": {
+      "ms_total": 140.93,
+      "ms_opt": 60.38,
+      "ms_fb": 80.55
+    }
+  },
+  "SparseMoE-Large-14.4M": {
+    "AdamW": {
+      "ms_total": 133.47,
+      "ms_opt": 3.65,
+      "ms_fb": 129.82
+    },
+    "NorMuon (5-step)": {
+      "ms_total": 254.38,
+      "ms_opt": 137.02,
+      "ms_fb": 117.36
+    },
+    "NWL-1 Triton R2 (5-step)": {
+      "ms_total": 186.29,
+      "ms_opt": 56.3,
+      "ms_fb": 130.0
+    },
+    "NWL-1 Triton R2 (3-step PE)": {
+      "ms_total": 166.76,
+      "ms_opt": 45.22,
+      "ms_fb": 121.54
+    }
+  },
+  "Qwen2.5-3B-QLoRA-29.9M": {
+    "AdamW": {
+      "ms_total": 762.07,
+      "ms_opt": 13.36,
+      "ms_fb": 748.7
+    },
+    "NorMuon (5-step)": {
+      "ms_total": 1574.33,
+      "ms_opt": 799.44,
+      "ms_fb": 774.89
+    },
+    "NWL-1 Triton R2 (5-step)": {
+      "ms_total": 961.07,
+      "ms_opt": 163.97,
+      "ms_fb": 797.1
+    },
+    "NWL-1 Triton R2 (3-step PE)": {
+      "ms_total": 976.19,
+      "ms_opt": 162.9,
+      "ms_fb": 813.29
+    }
+  }
+}

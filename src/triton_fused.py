@@ -1,22 +1,26 @@
 """
-Fused GPU Execution Primitives for NWL-1 1.0
-============================================
-1) `batched_normuon_directions`: Groups all 2D matrices of identical shape (R, C)
-   (e.g. MoE experts, repeated Transformer projections, LoRA A/B adapters) into
-   single `[B, R, C]` tensors and runs Polar Express via batched `torch.bmm` in
-   FP16/BF16 — saturating GPU Tensor Cores instead of launching 100-250 serial GEMMs.
-2) `triton_fused_micro_update`: Custom `@triton.jit` kernel fusing feature construction
-   (`asinh`, `log10`, `tanh`), FiLM-modulated `Micro-MLP (8 -> 12 -> 12 -> 1, SiLU)`,
-   weight update `w += dw`, and curvature/velocity updates (`accel`, `dw_ema`, `v_slow`,
-   `prev_dw`) into ONE single HBM pass!
-   Includes automatic PyTorch fallback on CPU so all unit tests run anywhere.
+Fused GPU Execution Primitives for NWL-1 1.0 (Round 1: Zero-Clone Full Triton Fusion!)
+=====================================================================================
+1) `triton_fused_pass1_moments_stats`:
+   ONE Triton kernel per tensor fusing:
+     - m1, m2, v in-place updates
+     - global/per-tensor reductions: sum(w^2), sum(g^2), sum(m1_bc^2), max(|g|), count(|g|<=1e-12)
+     - zero temp allocations for m1_bc, m2_bc, rms_v!
+2) `batched_normuon_directions`:
+   Pre-grouped batched `torch.bmm` Polar-Express NorMuon in FP16/BF16 over same-shape 2D matrices.
+3) `triton_fused_pass2_micro_update`:
+   ONE Triton kernel per tensor fusing:
+     - bias-corrected m1, m2, rms_v, adam_dir, u_feat in registers (zero temp tensors!)
+     - feature construction (asinh, log10, tanh) + FiLM Micro-MLP (8->12->12->1, SiLU)
+     - in-place weight update w += dw + velocity updates (accel, dw_ema, v_slow, prev_dw)
+     - exact cosine similarity & RMS dot-products accumulated in registers via atomic_add
+       (ZERO .clone() of prev_dw/dw_ema and ZERO separate F.cosine_similarity calls!)
 """
 
 from collections import defaultdict
 from typing import Dict, List, Optional, Tuple
 
 import torch
-import torch.nn.functional as F
 
 from src.spectral import POLAR_EXPRESS_COEFFS
 
@@ -36,10 +40,6 @@ except Exception:
 
 @torch.no_grad()
 def batched_polar_express(G_batch: torch.Tensor, steps: int = 5) -> torch.Tensor:
-    """
-    G_batch: [B, R, C] tensor of same-shape 2D matrices.
-    Runs Polar Express minimax 5-step polar decomposition in ONE batched `torch.bmm` stream!
-    """
     dtype = torch.bfloat16 if (G_batch.is_cuda and torch.cuda.is_bf16_supported()) else torch.float16
     if not G_batch.is_cuda:
         dtype = torch.float32
@@ -48,9 +48,8 @@ def batched_polar_express(G_batch: torch.Tensor, steps: int = 5) -> torch.Tensor
     if X.size(1) > X.size(2):
         X = X.transpose(1, 2).contiguous()
         transposed = True
-    # Per-matrix Frobenius norm: [B, 1, 1]
-    norms = torch.linalg.vector_norm(X.reshape(X.size(0), -1), dim=1).view(-1, 1, 1)
-    X = X / (norms * 1.01 + 1e-7)
+    norms = torch.linalg.vector_norm(X.float().reshape(X.size(0), -1), dim=1).view(-1, 1, 1).to(dtype)
+    X = X / (norms * 1.01 + 1e-6)
     n_iter = min(steps, len(POLAR_EXPRESS_COEFFS))
     for i in range(n_iter):
         a, b, c = POLAR_EXPRESS_COEFFS[i]
@@ -59,7 +58,7 @@ def batched_polar_express(G_batch: torch.Tensor, steps: int = 5) -> torch.Tensor
         X = a * X + torch.bmm(B_mat, X)
     if transposed:
         X = X.transpose(1, 2).contiguous()
-    return X.float()
+    return X
 
 
 @torch.no_grad()
@@ -68,24 +67,34 @@ def batched_normuon_directions(
     row_var_list: List[Optional[torch.Tensor]],
     beta2: float = 0.95,
     steps: int = 5,
-) -> Tuple[List[Optional[torch.Tensor]], List[Optional[torch.Tensor]]]:
-    """
-    Groups all non-None 2D gradients by `(R, C)` shape and computes Polar-Express
-    NorMuon directions in batched `torch.bmm` calls!
-    """
+    precomputed_groups: Optional[List[List[int]]] = None,
+    return_inv_rms: bool = False,
+):
     n = len(g_2d_list)
     u_out: List[Optional[torch.Tensor]] = [None] * n
     rv_out: List[Optional[torch.Tensor]] = list(row_var_list)
+    inv_rms_out: List[Optional[torch.Tensor]] = [None] * n
 
-    groups: Dict[Tuple[int, int], List[int]] = defaultdict(list)
-    for idx, g in enumerate(g_2d_list):
-        if g is not None:
-            groups[(g.size(0), g.size(1))].append(idx)
+    if precomputed_groups is not None:
+        group_lists = [
+            [i for i in grp if g_2d_list[i] is not None]
+            for grp in precomputed_groups
+        ]
+    else:
+        groups: Dict[Tuple[int, int], List[int]] = defaultdict(list)
+        for idx, g in enumerate(g_2d_list):
+            if g is not None:
+                groups[(g.size(0), g.size(1))].append(idx)
+        group_lists = list(groups.values())
 
-    for shape, idxs in groups.items():
-        G_b = torch.stack([g_2d_list[i] for i in idxs], dim=0)  # [B, R, C]
-        U_b = batched_polar_express(G_b, steps=steps)           # [B, R, C] fp32
-        row_sq = (U_b * U_b).mean(dim=2, keepdim=True)          # [B, R, 1]
+    for idxs in group_lists:
+        if not idxs:
+            continue
+        G_b = torch.stack([g_2d_list[i] for i in idxs], dim=0)
+        U_b = batched_polar_express(G_b, steps=steps)  # FP16/BF16 on CUDA, FP32 on CPU
+        u_dtype = U_b.dtype
+        U_f = U_b.float() if not U_b.is_cuda else U_b
+        row_sq = (U_f * U_f).mean(dim=2, keepdim=True).float()
 
         if all(row_var_list[i] is not None for i in idxs):
             V_prev = torch.stack([row_var_list[i] for i in idxs], dim=0)
@@ -93,32 +102,77 @@ def batched_normuon_directions(
         else:
             V_b = row_sq
 
-        U_norm = U_b * torch.rsqrt(V_b.clamp_min(1e-10))
-        orig_rms = torch.sqrt((U_b * U_b).mean(dim=(1, 2), keepdim=True) + 1e-12)
-        new_rms = torch.sqrt((U_norm * U_norm).mean(dim=(1, 2), keepdim=True) + 1e-12)
-        U_norm = U_norm * (orig_rms / new_rms.clamp_min(1e-8))
+        step_scale = torch.rsqrt(V_b.clamp_min(1e-10)).to(u_dtype)
+        U_norm = U_b * step_scale
+        orig_rms = torch.sqrt(row_sq.mean(dim=1, keepdim=True) + 1e-12)
+        new_rms = torch.sqrt((U_norm.float() * U_norm.float()).mean(dim=(1, 2), keepdim=True) + 1e-12)
+        U_norm = U_norm * (orig_rms / new_rms.clamp_min(1e-8)).to(u_dtype)
+        inv_u_b = (1.0 / orig_rms.clamp_min(1e-6)).view(-1)
 
         for k, orig_idx in enumerate(idxs):
             u_out[orig_idx] = U_norm[k]
             rv_out[orig_idx] = V_b[k]
+            inv_rms_out[orig_idx] = inv_u_b[k]
 
+    if return_inv_rms:
+        return u_out, rv_out, inv_rms_out
     return u_out, rv_out
 
 
 # ==============================================================================
-# 2. Custom `@triton.jit` Fused Micro-MLP + Weight & Velocity Update Kernel!
+# 2. Custom `@triton.jit` Pass-1 (Moments + Stats) & Pass-2 (Micro-MLP + Cosine)
 # ==============================================================================
 
 if HAS_TRITON:
     @triton.jit
-    def _triton_nwl1_micro_update_kernel(
-        w_ptr, g_ptr, m1_ptr, m2_ptr, rms_ptr, u_ptr, base_ptr, adam_ptr,
+    def _triton_pass1_moments_stats_kernel(
+        w_ptr, g_ptr, m1_ptr, m2_ptr, v_ptr,
+        stats_ptr,  # [5]: [w_sq, g_sq, m1_bc_sq, g_max, gz_count]
+        b1, b2, inv_bc1,
+        N,
+        BLOCK: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        offs = pid * BLOCK + tl.arange(0, BLOCK)
+        mask = offs < N
+
+        w = tl.load(w_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        g = tl.load(g_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        m1 = tl.load(m1_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        m2 = tl.load(m2_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        v = tl.load(v_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+
+        m1 = m1 * b1 + g * (1.0 - b1)
+        m2 = m2 * 0.95 + g * 0.05
+        v = v * b2 + g * g * (1.0 - b2)
+
+        tl.store(m1_ptr + offs, m1, mask=mask)
+        tl.store(m2_ptr + offs, m2, mask=mask)
+        tl.store(v_ptr + offs, v, mask=mask)
+
+        m1_bc = m1 * inv_bc1
+        abs_g = tl.abs(g)
+        gz = tl.where(mask & (abs_g <= 1e-12), 1.0, 0.0)
+
+        tl.atomic_add(stats_ptr + 0, tl.sum(w * w, axis=0))
+        tl.atomic_add(stats_ptr + 1, tl.sum(g * g, axis=0))
+        tl.atomic_add(stats_ptr + 2, tl.sum(m1_bc * m1_bc, axis=0))
+        tl.atomic_max(stats_ptr + 3, tl.max(tl.where(mask, abs_g, 0.0), axis=0))
+        tl.atomic_add(stats_ptr + 4, tl.sum(gz, axis=0))
+
+
+    @triton.jit
+    def _triton_pass2_micro_and_cosine_kernel(
+        w_ptr, g_ptr, m1_ptr, m2_ptr, v_ptr, u_ptr,
         prev_dw_ptr, dw_ema_ptr, v_slow_ptr, accel_ptr,
+        cos_stats_ptr,  # [5]: [dw_sq, dot_prev, prev_sq, dot_ema, ema_sq]
         fc1_w_ptr, fc1_b_ptr, fc2_w_ptr, fc2_b_ptr, out_w_ptr, out_b_ptr,
         gamma_ptr, beta_ptr,
         g_base_ptr, g_wd_ptr, step_mult_ptr, base_lr_ptr, shape_scale_ptr,
-        inv_g_ptr, w_rms_ptr,
+        inv_g_ptr, w_rms_ptr, inv_u_rms_ptr,
+        inv_bc1, inv_bc2, inv_bcv,
         N,
+        USE_SPECTRAL: tl.constexpr,
         HAS_PREV: tl.constexpr,
         BLOCK: tl.constexpr,
     ):
@@ -126,7 +180,6 @@ if HAS_TRITON:
         offs = pid * BLOCK + tl.arange(0, BLOCK)
         mask = offs < N
 
-        # Load per-tensor scalars once
         inv_g = tl.load(inv_g_ptr)
         w_rms = tl.load(w_rms_ptr)
         g_base = tl.load(g_base_ptr)
@@ -136,17 +189,24 @@ if HAS_TRITON:
         shape_scale = tl.load(shape_scale_ptr)
         out_b = tl.load(out_b_ptr)
 
-        # Load parameter vectors (1 coalesced HBM read!)
         w = tl.load(w_ptr + offs, mask=mask, other=0.0).to(tl.float32)
         g = tl.load(g_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        m1 = tl.load(m1_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        m2 = tl.load(m2_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        rms = tl.load(rms_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        u_f = tl.load(u_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        base_dir = tl.load(base_ptr + offs, mask=mask, other=0.0).to(tl.float32)
-        adam_dir = tl.load(adam_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        m1 = tl.load(m1_ptr + offs, mask=mask, other=0.0).to(tl.float32) * inv_bc1
+        m2 = tl.load(m2_ptr + offs, mask=mask, other=0.0).to(tl.float32) * inv_bc2
+        v = tl.load(v_ptr + offs, mask=mask, other=0.0).to(tl.float32) * inv_bcv
+        rms = tl.sqrt(v + 1e-12)
+        adam_dir = tl.minimum(tl.maximum(m1 / (rms + 1e-6), -5.0), 5.0)
 
-        # Feature construction in registers (exact asinh, log10, tanh!)
+        if USE_SPECTRAL:
+            inv_u = tl.load(inv_u_rms_ptr)
+            u_raw = tl.load(u_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+            u_f = tl.minimum(tl.maximum(u_raw * inv_u, -5.0), 5.0)
+            base_dir = u_raw
+        else:
+            u_f = adam_dir
+            base_dir = adam_dir
+
+        # Features in registers (zero temp tensors!)
         gs = g * inv_g
         m1s = m1 * inv_g
         m2s = m2 * inv_g
@@ -156,17 +216,12 @@ if HAS_TRITON:
         f3 = tl.minimum(tl.maximum(tl.log(rms * inv_g + 1e-4) * (0.4342944819 / 3.0), -2.0), 2.0)
         f4 = adam_dir
         f5 = tl.minimum(tl.maximum(w / (w_rms + 1e-6), -5.0), 5.0)
-        # tanh(5 * gs) = (e^(10*gs) - 1) / (e^(10*gs) + 1) clamped for stability
         t_in = tl.minimum(tl.maximum(gs * 5.0, -10.0), 10.0)
         e2 = tl.exp(2.0 * t_in)
         f6 = (e2 - 1.0) / (e2 + 1.0)
         f7 = u_f
 
-        # Layer 1: h1[j] = silu((sum_i W1[j,i]*f_i + b1[j]) * gamma[j] + beta[j]) for j in 0..11
-        # Unrolled in registers via small loop over hidden=12!
         corr = tl.full((BLOCK,), out_b, dtype=tl.float32)
-        # Store h1 in a small 2D tile [BLOCK, 12] via tl.dot? Even simpler: pack f into [BLOCK, 8]
-        # and use tl.dot with padded 16-wide tile? Wait: 12 scalar register vars is zero-overhead!
         h1_0 = tl.zeros((BLOCK,), dtype=tl.float32)
         h1_1 = tl.zeros((BLOCK,), dtype=tl.float32)
         h1_2 = tl.zeros((BLOCK,), dtype=tl.float32)
@@ -206,7 +261,6 @@ if HAS_TRITON:
             if j == 10: h1_10 = val
             if j == 11: h1_11 = val
 
-        # Layer 2 + Residual + Output dot in registers!
         for k in tl.static_range(12):
             base_k = k * 12
             acc2 = tl.load(fc2_b_ptr + k)
@@ -226,20 +280,23 @@ if HAS_TRITON:
                   h1_4 if k == 4 else (h1_5 if k == 5 else (h1_6 if k == 6 else (h1_7 if k == 7 else (
                   h1_8 if k == 8 else (h1_9 if k == 9 else (h1_10 if k == 10 else h1_11))))))))))
             z = acc2 + res
-            h2_k = z * tl.sigmoid(z)
-            corr += tl.load(out_w_ptr + k) * h2_k
+            corr += tl.load(out_w_ptr + k) * (z * tl.sigmoid(z))
 
-        # Final weight delta + weight decay + NaN/Inf guard
         dw = -base_lr * shape_scale * step_mult * (g_base * base_dir + 0.25 * corr) - g_wd * base_lr * w
-        dw = tl.where(dw == dw, dw, 0.0)
+        dw = tl.where(mask & (dw == dw), dw, 0.0)
         dw = tl.minimum(tl.maximum(dw, -1e4), 1e4)
 
-        # Store updated weight + velocity states in ONE fused HBM write pass!
         tl.store(w_ptr + offs, w + dw, mask=mask)
+        tl.atomic_add(cos_stats_ptr + 0, tl.sum(dw * dw, axis=0))
+
         if HAS_PREV:
             pdw = tl.load(prev_dw_ptr + offs, mask=mask, other=0.0).to(tl.float32)
             dema = tl.load(dw_ema_ptr + offs, mask=mask, other=0.0).to(tl.float32)
             vs = tl.load(v_slow_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+            tl.atomic_add(cos_stats_ptr + 1, tl.sum(dw * pdw, axis=0))
+            tl.atomic_add(cos_stats_ptr + 2, tl.sum(pdw * pdw, axis=0))
+            tl.atomic_add(cos_stats_ptr + 3, tl.sum(dw * dema, axis=0))
+            tl.atomic_add(cos_stats_ptr + 4, tl.sum(dema * dema, axis=0))
             tl.store(accel_ptr + offs, dw - pdw, mask=mask)
             tl.store(dw_ema_ptr + offs, 0.85 * dema + 0.15 * dw, mask=mask)
             tl.store(v_slow_ptr + offs, 0.94 * vs + 0.06 * dw, mask=mask)
@@ -251,48 +308,67 @@ if HAS_TRITON:
 
 
 @torch.no_grad()
-def triton_fused_micro_and_state_update(
+def triton_fused_pass1_moments_stats(
     w_flat: torch.Tensor,
     g_flat: torch.Tensor,
-    m1_f: torch.Tensor,
-    m2_f: torch.Tensor,
-    rms_f: torch.Tensor,
-    u_feat: torch.Tensor,
-    base_dir: torch.Tensor,
-    adam_dir: torch.Tensor,
+    m1_flat: torch.Tensor,
+    m2_flat: torch.Tensor,
+    v_flat: torch.Tensor,
+    stats_out: torch.Tensor,  # [5] zero-initialized fp32 GPU tensor
+    b1: float, b2: float, inv_bc1: float,
+) -> bool:
+    if not (HAS_TRITON and w_flat.is_cuda and w_flat.is_contiguous()):
+        return False
+    N = w_flat.numel()
+    BLOCK = 2048 if N >= 65536 else 1024
+    num_warps = 8 if BLOCK == 2048 else 4
+    grid = ((N + BLOCK - 1) // BLOCK,)
+    _triton_pass1_moments_stats_kernel[grid](
+        w_flat, g_flat.contiguous(), m1_flat, m2_flat, v_flat,
+        stats_out, b1, b2, inv_bc1, N, BLOCK=BLOCK, num_warps=num_warps,
+    )
+    return True
+
+
+@torch.no_grad()
+def triton_fused_pass2_micro_update(
+    w_flat: torch.Tensor,
+    g_flat: torch.Tensor,
+    m1_flat: torch.Tensor,
+    m2_flat: torch.Tensor,
+    v_flat: torch.Tensor,
+    u_flat: Optional[torch.Tensor],
     prev_dw: torch.Tensor,
     dw_ema: torch.Tensor,
     v_slow: torch.Tensor,
     accel: torch.Tensor,
+    cos_stats_out: torch.Tensor,  # [5] zero-initialized fp32 GPU tensor
     fc1_w: torch.Tensor, fc1_b: torch.Tensor,
     fc2_w: torch.Tensor, fc2_b: torch.Tensor,
     out_w: torch.Tensor, out_b: torch.Tensor,
     gamma: torch.Tensor, beta: torch.Tensor,
     g_base: torch.Tensor, g_wd: torch.Tensor, step_mult: torch.Tensor,
     base_lr: torch.Tensor, shape_scale: torch.Tensor,
-    inv_g: torch.Tensor, w_rms: torch.Tensor,
-    has_prev: bool,
+    inv_g: torch.Tensor, w_rms: torch.Tensor, inv_u_rms: torch.Tensor,
+    inv_bc1: float, inv_bc2: float, inv_bcv: float,
+    use_spectral: bool, has_prev: bool,
 ) -> bool:
-    """
-    Launch fused Triton kernel when CUDA+Triton+FP32 contiguous are available.
-    Returns True if Triton ran in-place, False if caller should use PyTorch fallback.
-    """
     if not (HAS_TRITON and w_flat.is_cuda and w_flat.dtype == torch.float32 and w_flat.is_contiguous()):
         return False
     N = w_flat.numel()
-    BLOCK = 1024
+    BLOCK = 2048 if N >= 65536 else 1024
+    num_warps = 8 if BLOCK == 2048 else 4
     grid = ((N + BLOCK - 1) // BLOCK,)
-    _triton_nwl1_micro_update_kernel[grid](
-        w_flat, g_flat.contiguous(), m1_f.contiguous(), m2_f.contiguous(),
-        rms_f.contiguous(), u_feat.contiguous(), base_dir.contiguous(), adam_dir.contiguous(),
-        prev_dw, dw_ema, v_slow, accel,
+    u_arg = u_flat.contiguous() if (use_spectral and u_flat is not None) else w_flat
+    _triton_pass2_micro_and_cosine_kernel[grid](
+        w_flat, g_flat.contiguous(), m1_flat, m2_flat, v_flat, u_arg,
+        prev_dw, dw_ema, v_slow, accel, cos_stats_out,
         fc1_w.contiguous(), fc1_b.contiguous(), fc2_w.contiguous(), fc2_b.contiguous(),
         out_w.reshape(-1).contiguous(), out_b.reshape(-1).contiguous(),
         gamma.contiguous(), beta.contiguous(),
         g_base, g_wd, step_mult, base_lr, shape_scale,
-        inv_g, w_rms,
-        N,
-        HAS_PREV=has_prev,
-        BLOCK=BLOCK,
+        inv_g, w_rms, inv_u_rms,
+        inv_bc1, inv_bc2, inv_bcv,
+        N, USE_SPECTRAL=use_spectral, HAS_PREV=has_prev, BLOCK=BLOCK, num_warps=num_warps,
     )
     return True

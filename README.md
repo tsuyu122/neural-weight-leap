@@ -90,11 +90,15 @@ With continuous horizon features (`log_step`, `train_progress`) and multi-horizo
 
 ![NWL-1 1,000-Step Long-Horizon Stress Test](results/nwl1/fig_nwl1_long_horizon_1000.png)
 
-### 5. Runtime Speed Progression — Triton Kernel + Batched BMM (Tesla T4)
+### 5. Runtime Speed Progression — Zero-Clone Triton Pass-1/Pass-2 + FP16 Batched BMM (Tesla T4)
 
-Adding [`src/triton_fused.py`](src/triton_fused.py) (custom `@triton.jit` kernel fusing Micro-MLP + weight/velocity updates + batched `torch.bmm` Polar-Express NorMuon over same-shape 2D matrices):
-- **`SparseMoE-Large 14.4M`:** dropped from `581.6 ms/st` (eager) → `524.2 ms/st` (compiled) → **`325.9 ms/st`** (**`-44.0%` total time, `1.87×` faster optimizer step**, within `46 ms` of raw `NorMuon`!)
-- **`YOCO-Medium 13.5M`:** dropped from `336.4 ms/st` (eager) → **`227.7 ms/st`** (**`-32.3%` total time**!)
+With [`src/triton_fused.py`](src/triton_fused.py) (zero-clone `@triton.jit` Pass-1 moments/stats + Pass-2 Micro-MLP/weight/velocity/cosine + FP16 batched `torch.bmm` Polar-Express NorMuon), **`NWL-1 1.0` beats `NorMuon` in wall-clock speed on BOTH `SparseMoE-Large 14.4M` and `Qwen2.5-3B` 4-bit QLoRA**, and ties `NorMuon` on `YOCO-Medium 13.5M`:
+
+| Model (Tesla T4) | `AdamW` | `NorMuon (5-st)` | `NWL-1` (Eager/Pre-ZS) | **`NWL-1 1.0 (Triton R2, 5-st)`** | Optimizer Speedup vs `NorMuon` |
+|---|---:|---:|---:|---:|---|
+| **`Qwen2.5-3B` QLoRA (`29.9M`, 252 tensors)** | `762 ms` (`opt 13`) | `1574 ms` (`opt 799`) | `3284 ms` | **`961 ms` (`opt 164`)** | **`4.87×` faster opt (`-38.9%` total time vs `NorMuon`, `-70.7%` vs Pre-ZS!)** |
+| **`SparseMoE-Large 14.4M`** (180 tensors) | `134 ms` (`opt 4`) | `254 ms` (`opt 137`) | `582 ms` | **`186 ms` (`opt 56`)** *(3-st: **`167 ms`**)* | **`2.43×` faster opt (`-26.8%` total time vs `NorMuon`, `-68.0%` vs Eager!)** |
+| **`YOCO-Medium 13.5M`** | `85 ms` (`opt 5`) | `137 ms` (`opt 60`) | `336 ms` | **`159 ms` (`opt 79`)** *(3-st: **`141 ms`**, `opt 60`)* | **Ties `NorMuon` at 3-step PE (`-52.7%` vs Eager)** |
 
 ![Runtime Speed Progression](results/nwl1/fig_speed_progression.png)
 
@@ -146,7 +150,7 @@ python scripts/run_nwl1_qlora_zeroshot.py
 ## Honest Limitations
 
 - **Residual modulator over spectral/Adam directions:** `NWL-1` learns per-tensor step/weight-decay/FiLM modulation and a `0.25×` Micro-MLP residual on top of `Polar-Express NorMuon` and `Adam` directions (rather than a from-scratch update rule).
-- **Per-step wall-clock speed:** With [`src/triton_fused.py`](src/triton_fused.py) (per-tensor `@triton.jit` kernel + batched `bmm` Polar Express), `NWL-1 1.0` is now within **`1.16×` of `NorMuon`** on `SparseMoE-Large 14.4M` (`325.9 ms` vs `280.1 ms`) and `1.53×` on `YOCO-Medium 13.5M` (`227.7 ms` vs `148.7 ms`). Packing all tensors into a single contiguous flat buffer (1 global Triton launch per step) and adding native BF16 weight support are the next engineering milestones.
+- **Per-step wall-clock speed:** With zero-clone Triton Pass-1/Pass-2 + FP16 Batched BMM ([`src/triton_fused.py`](src/triton_fused.py)), `NWL-1 1.0` now **beats `NorMuon` in wall-clock speed** on `SparseMoE-Large 14.4M` (`186 ms` vs `254 ms`) and `Qwen2.5-3B` QLoRA (`961 ms` vs `1574 ms`, within `+26%` of `AdamW`), and ties `NorMuon` on `YOCO-Medium 13.5M` (`141 ms` at 3-step PE). Native BF16 weight support in Triton (currently FP32 weights + AMP compute) and a single global flat-buffer launch remain future polish items.
 - **Training horizons & hardware:** Multi-architecture sweeps run 50–120 steps and long-horizon stability is validated up to `1,000` steps on a single Tesla T4; multi-thousand-step pretraining on `100M+` models (e.g., FineWeb GPT-2 124M) remains future work.
 - **QLoRA scale:** On `Qwen2.5-3B` 4-bit QLoRA, `lr_mult=0.2` is currently needed for clean convergence (`raw 1.0×` overshoots).
 

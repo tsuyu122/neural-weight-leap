@@ -26,7 +26,12 @@ from torch.func import functional_call
 
 from src.editor import extract_tensor_meta
 from src.spectral import normuon_direction, safe_aspect_scale
-from src.triton_fused import HAS_TRITON, batched_normuon_directions, triton_fused_micro_and_state_update
+from src.triton_fused import (
+    HAS_TRITON,
+    batched_normuon_directions,
+    triton_fused_pass1_moments_stats,
+    triton_fused_pass2_micro_update,
+)
 
 N_GLOBAL_F_V4 = 14
 N_TENSOR_F_V4 = 16
@@ -425,6 +430,26 @@ class FastLiveNWL1Optimizer:
                 "step": 0,
             })
 
+        # Pre-allocate GPU stat buffers & pre-group same-shape 2D matrices for batched BMM
+        n_t = len(self.params)
+        self._p1_stats = torch.zeros(n_t, 5, dtype=torch.float32, device=device)
+        self._p2_cos_stats = torch.zeros(n_t, 5, dtype=torch.float32, device=device)
+        self._numels_t = torch.tensor([float(m["numel"]) for m in self.meta], dtype=torch.float32, device=device)
+        self._prev_dw_rms_t = torch.zeros(n_t, dtype=torch.float32, device=device)
+        self._cos_prev_t = torch.zeros(n_t, dtype=torch.float32, device=device)
+        self._cos_ema_t = torch.zeros(n_t, dtype=torch.float32, device=device)
+        self._last_g_dw_sq = torch.zeros((), dtype=torch.float32, device=device)
+        self._one_t = torch.ones((), dtype=torch.float32, device=device)
+
+        from collections import defaultdict
+        bmm_map = defaultdict(list)
+        for tid, (m, p) in enumerate(zip(self.meta, self.params)):
+            if m["is_muon_eligible"]:
+                r = p.shape[0]
+                c = int(p.numel() // r)
+                bmm_map[(r, c)].append(tid)
+        self._bmm_groups = list(bmm_map.values())
+
     @torch.no_grad()
     def set_lr_mult(self, lr_mult: float):
         """Dynamically adjust global LR multiplier in-place (zero Dynamo recompile!)."""
@@ -433,12 +458,168 @@ class FastLiveNWL1Optimizer:
 
     @torch.no_grad()
     def step(self, loss_val: float, use_amp: bool = True) -> dict:
-        """Apply ONE zero-sync NWL-1-110K step. Returns lightweight diagnostics dict."""
+        """Apply ONE zero-sync NWL-1 step (full Triton Pass-1 + Batched BMM + Triton Pass-2 on CUDA!)."""
         self.global_step += 1
         amp_dtype = torch.bfloat16 if (self.device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
         amp_on = use_amp and (self.device.type == "cuda")
 
-        # Keep global norm reduction strictly as ONE combined sync outside the tensor loop
+        # ------------------------------------------------------------------
+        # FAST PATH: Full Zero-Clone Triton Pass 1 + Batched BMM + Pass 2!
+        # ------------------------------------------------------------------
+        if self.use_triton:
+            self._p1_stats.zero_()
+            has_grad = []
+            inv_bc_list = []
+            for tid, (m, p, st) in enumerate(zip(self.meta, self.params, self.states)):
+                if p.grad is None:
+                    has_grad.append(False)
+                    inv_bc_list.append((1.0, 1.0, 1.0))
+                    continue
+                st["step"] += 1
+                t = st["step"]
+                inv_bc1 = 1.0 / (1.0 - self.b1 ** t)
+                inv_bc2 = 1.0 / (1.0 - 0.95 ** t)
+                inv_bcv = 1.0 / (1.0 - self.b2 ** t)
+                ok = triton_fused_pass1_moments_stats(
+                    p.detach().view(-1), p.grad.detach().view(-1),
+                    st["m1"].view(-1), st["m2"].view(-1), st["v"].view(-1),
+                    self._p1_stats[tid], self.b1, self.b2, inv_bc1,
+                )
+                if not ok:
+                    has_grad.append(False)
+                    inv_bc_list.append((1.0, 1.0, 1.0))
+                    continue
+                has_grad.append(True)
+                inv_bc_list.append((inv_bc1, inv_bc2, inv_bcv))
+
+            # Vectorized tensor dynamic features for ALL tensors in ONE op!
+            w_rms_all = torch.sqrt(self._p1_stats[:, 0] / self._numels_t + 1e-16)
+            g_rms_all = torch.sqrt(self._p1_stats[:, 1] / self._numels_t + 1e-16)
+            m1_rms_all = torch.sqrt(self._p1_stats[:, 2] / self._numels_t + 1e-16)
+            inv_g_all = 1.0 / torch.clamp_min(g_rms_all, 1e-8)
+            g_max_all = self._p1_stats[:, 3]
+            gz_all = self._p1_stats[:, 4] / self._numels_t
+            snr_all = torch.clamp(m1_rms_all * inv_g_all, 0.0, 5.0) / 5.0
+
+            dyn_mat = torch.stack([
+                torch.clamp(torch.log10(w_rms_all + 1e-8) / 3.0, -3.0, 2.0),
+                torch.clamp(torch.log10(g_rms_all + 1e-8) / 4.0, -3.0, 2.0),
+                torch.clamp(torch.log10(self._prev_dw_rms_t / (w_rms_all + 1e-8) + 1e-8) / 4.0, -3.0, 2.0),
+                self._cos_prev_t,
+                self._cos_ema_t,
+                torch.clamp(torch.log1p(g_max_all * inv_g_all) / 3.0, 0.0, 3.0),
+                gz_all,
+                snr_all,
+            ], dim=-1)
+
+            g_w_sq = self._p1_stats[:, 0].sum()
+            g_norms = torch.stack([g_w_sq.sqrt(), self._last_g_dw_sq.sqrt()]).tolist()
+            self.last_g_norms = (g_norms[0], g_norms[1])
+            self.last_dyn_rows = dyn_mat.detach()
+            g_feat = self.loss_tracker.update_and_get_features(loss_val, g_norms[1], g_norms[0], self.device)
+            tensor_feats = torch.cat([dyn_mat, self.static_meta_t], dim=-1)
+
+            ctrl, self.h_global, self.h_tensors = self.editor.forward_controllers(
+                g_feat, tensor_feats, self.h_global, self.h_tensors
+            )
+            self.last_leap_conf = ctrl["leap_conf"].detach()
+            self.last_leap_scale = ctrl["leap_scale"].detach()
+            self.last_leap_accel = ctrl["leap_accel"].detach()
+
+            # Pass 1.5: Pre-grouped Batched Polar-Express NorMuon (FP16/BF16 + free inv_u_rms!)
+            u_norm_list: List[Optional[torch.Tensor]] = [None] * len(self.params)
+            inv_u_list: List[Optional[torch.Tensor]] = [None] * len(self.params)
+            if self.use_batched_normuon and self._bmm_groups:
+                g_2d_list: List[Optional[torch.Tensor]] = [None] * len(self.params)
+                rv_list = [st["row_v"] for st in self.states]
+                for grp in self._bmm_groups:
+                    for tid in grp:
+                        if has_grad[tid]:
+                            p = self.params[tid]
+                            st = self.states[tid]
+                            inv_bc2 = inv_bc_list[tid][1]
+                            g_nes = p.grad.detach().to(amp_dtype) + st["m2"].to(amp_dtype) * (0.95 * inv_bc2)
+                            g_2d_list[tid] = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
+                u_norm_list, new_rv_list, inv_u_list = batched_normuon_directions(
+                    g_2d_list, rv_list, beta2=0.95, steps=self.ns_steps,
+                    precomputed_groups=self._bmm_groups, return_inv_rms=True,
+                )
+                for st, nrv in zip(self.states, new_rv_list):
+                    st["row_v"] = nrv
+
+            fc1_w, fc1_b = self.editor.micro_fc1.weight, self.editor.micro_fc1.bias
+            fc2_w, fc2_b = self.editor.micro_fc2.weight, self.editor.micro_fc2.bias
+            out_w, out_b = self.editor.micro_out.weight, self.editor.micro_out.bias
+            lr_2d = torch.exp(self.editor.log_lr_2d)
+            lr_1d = torch.exp(self.editor.log_lr_1d)
+
+            # Pass 2: Zero-Clone Fused Triton Micro-MLP + Weight + Velocity + Cosine Kernel!
+            self._p2_cos_stats.zero_()
+            any_has_prev = False
+            for tid, (m, p, st) in enumerate(zip(self.meta, self.params, self.states)):
+                if not has_grad[tid]:
+                    continue
+                use_spectral = m["is_muon_eligible"]
+                if use_spectral:
+                    u_norm = u_norm_list[tid]
+                    if u_norm is None:
+                        inv_bc2 = inv_bc_list[tid][1]
+                        g_nes = p.grad.detach().float() + st["m2"] * (0.95 * inv_bc2)
+                        g_2d = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
+                        u_norm, new_rv = normuon_direction(g_2d, st["row_v"], beta2=0.95, steps=self.ns_steps)
+                        st["row_v"] = new_rv
+                        u_flat = u_norm.reshape(-1)
+                        inv_u = 1.0 / torch.clamp_min(torch.sqrt((u_flat * u_flat).mean() + 1e-16), 1e-6)
+                    else:
+                        u_flat = u_norm.reshape(-1)
+                        inv_u = inv_u_list[tid]
+                    base_lr = lr_2d
+                else:
+                    u_flat = None
+                    inv_u = self._one_t
+                    base_lr = lr_1d
+
+                has_prev = st["prev_dw"] is not None
+                if not has_prev:
+                    n_el = p.numel()
+                    st["prev_dw"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
+                    st["dw_ema"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
+                    st["v_slow"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
+                    st["accel"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
+                else:
+                    any_has_prev = True
+
+                inv_bc1, inv_bc2, inv_bcv = inv_bc_list[tid]
+                triton_fused_pass2_micro_update(
+                    p.view(-1), p.grad.detach().view(-1),
+                    st["m1"].view(-1), st["m2"].view(-1), st["v"].view(-1), u_flat,
+                    st["prev_dw"], st["dw_ema"], st["v_slow"], st["accel"],
+                    self._p2_cos_stats[tid],
+                    fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
+                    ctrl["gamma"][tid], ctrl["beta"][tid],
+                    ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
+                    base_lr, self.shape_scales_t[tid],
+                    inv_g_all[tid], w_rms_all[tid], inv_u,
+                    inv_bc1, inv_bc2, inv_bcv,
+                    use_spectral=use_spectral, has_prev=has_prev,
+                )
+
+            # Vectorized cosine & RMS update across ALL tensors in ONE op (ZERO .clone(), ZERO F.cosine_similarity!)
+            dw_sq = self._p2_cos_stats[:, 0]
+            self._prev_dw_rms_t = torch.sqrt(dw_sq / self._numels_t + 1e-16)
+            self._last_g_dw_sq = dw_sq.sum()
+            if any_has_prev:
+                self._cos_prev_t = self._p2_cos_stats[:, 1] / torch.sqrt(dw_sq * self._p2_cos_stats[:, 2] + 1e-16)
+                self._cos_ema_t = self._p2_cos_stats[:, 3] / torch.sqrt(dw_sq * self._p2_cos_stats[:, 4] + 1e-16)
+
+            return {
+                "mean_conf": float(self.last_leap_conf.mean().item()),
+                "mean_scale": float(self.last_leap_scale.mean().item()),
+            }
+
+        # ------------------------------------------------------------------
+        # FALLBACK PATH: PyTorch / torch.compile (CPU or non-Triton GPUs)
+        # ------------------------------------------------------------------
         g_w_sq = torch.zeros((), dtype=torch.float32, device=self.device)
         g_dw_sq = torch.zeros((), dtype=torch.float32, device=self.device)
         for p, st in zip(self.params, self.states):
@@ -523,7 +704,9 @@ class FastLiveNWL1Optimizer:
                 else:
                     g_2d_list.append(None)
                 rv_list.append(st["row_v"])
-            u_norm_list, new_rv_list = batched_normuon_directions(g_2d_list, rv_list, beta2=0.95, steps=self.ns_steps)
+            u_norm_list, new_rv_list = batched_normuon_directions(
+                g_2d_list, rv_list, beta2=0.95, steps=self.ns_steps, precomputed_groups=self._bmm_groups
+            )
             for st, nrv in zip(self.states, new_rv_list):
                 st["row_v"] = nrv
 
@@ -534,7 +717,7 @@ class FastLiveNWL1Optimizer:
         lr_2d = torch.exp(self.editor.log_lr_2d)
         lr_1d = torch.exp(self.editor.log_lr_1d)
 
-        # Pass 2: Apply Fused Micro-MLP + Weight & Velocity updates (Triton kernel or compiled PyTorch!)
+        # Pass 2: Apply Fused Micro-MLP + Weight & Velocity updates (compiled PyTorch fallback)
         for tid, (m, p, st, prep) in enumerate(zip(self.meta, self.params, self.states, prepared)):
             if prep is None:
                 continue
@@ -560,60 +743,34 @@ class FastLiveNWL1Optimizer:
                 base_dir = adam_dir
                 base_lr = lr_1d
 
-            ran_triton = False
-            if self.use_triton and p.dtype == torch.float32 and p.is_contiguous():
-                has_prev = st["prev_dw"] is not None
-                if not has_prev:
-                    st["prev_dw"] = torch.empty_like(w_flat)
-                    st["dw_ema"] = torch.empty_like(w_flat)
-                    st["v_slow"] = torch.empty_like(w_flat)
-                    st["accel"] = torch.empty_like(w_flat)
-                old_prev = st["prev_dw"].clone() if has_prev else None
-                old_ema = st["dw_ema"].clone() if has_prev else None
-                ran_triton = triton_fused_micro_and_state_update(
-                    p.view(-1), g_flat, m1_f, m2_f, rms_f, u_feat, base_dir, adam_dir,
-                    st["prev_dw"], st["dw_ema"], st["v_slow"], st["accel"],
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_on):
+                dw_flat = self._micro_fn(
+                    g_flat, m1_f, m2_f, rms_f, w_flat, u_feat, base_dir, adam_dir,
+                    inv_g, w_rms,
                     fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
                     ctrl["gamma"][tid], ctrl["beta"][tid],
                     ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
-                    base_lr, self.shape_scales_t[tid], inv_g, w_rms, has_prev=has_prev,
+                    base_lr, self.shape_scales_t[tid],
                 )
-                if ran_triton:
-                    dw_flat = st["prev_dw"]
-                    st["prev_dw_rms"] = torch.sqrt((dw_flat * dw_flat).mean() + 1e-16)
-                    if has_prev:
-                        st["cos_prev"] = F.cosine_similarity(dw_flat.unsqueeze(0), old_prev.unsqueeze(0), dim=1, eps=1e-12).squeeze(0)
-                        st["cos_ema"] = F.cosine_similarity(dw_flat.unsqueeze(0), old_ema.unsqueeze(0), dim=1, eps=1e-12).squeeze(0)
+            dw_flat = dw_flat.float()
+            p.add_(dw_flat.view_as(p).to(p.dtype))
 
-            if not ran_triton:
-                with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_on):
-                    dw_flat = self._micro_fn(
-                        g_flat, m1_f, m2_f, rms_f, w_flat, u_feat, base_dir, adam_dir,
-                        inv_g, w_rms,
-                        fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
-                        ctrl["gamma"][tid], ctrl["beta"][tid],
-                        ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
-                        base_lr, self.shape_scales_t[tid],
-                    )
-                dw_flat = dw_flat.float()
-                p.add_(dw_flat.view_as(p).to(p.dtype))
-
-                st["prev_dw_rms"] = torch.sqrt((dw_flat * dw_flat).mean() + 1e-16)
-                if st["prev_dw"] is not None:
-                    st["cos_prev"] = F.cosine_similarity(
-                        dw_flat.unsqueeze(0), st["prev_dw"].unsqueeze(0), dim=1, eps=1e-12
-                    ).squeeze(0)
-                    st["cos_ema"] = F.cosine_similarity(
-                        dw_flat.unsqueeze(0), st["dw_ema"].unsqueeze(0), dim=1, eps=1e-12
-                    ).squeeze(0)
-                    st["accel"] = dw_flat - st["prev_dw"]
-                    st["dw_ema"].mul_(0.85).add_(dw_flat, alpha=0.15)
-                    st["v_slow"].mul_(0.94).add_(dw_flat, alpha=0.06)
-                else:
-                    st["dw_ema"] = dw_flat.clone()
-                    st["v_slow"] = dw_flat.clone()
-                    st["accel"] = torch.zeros_like(dw_flat)
-                st["prev_dw"] = dw_flat
+            st["prev_dw_rms"] = torch.sqrt((dw_flat * dw_flat).mean() + 1e-16)
+            if st["prev_dw"] is not None:
+                st["cos_prev"] = F.cosine_similarity(
+                    dw_flat.unsqueeze(0), st["prev_dw"].unsqueeze(0), dim=1, eps=1e-12
+                ).squeeze(0)
+                st["cos_ema"] = F.cosine_similarity(
+                    dw_flat.unsqueeze(0), st["dw_ema"].unsqueeze(0), dim=1, eps=1e-12
+                ).squeeze(0)
+                st["accel"] = dw_flat - st["prev_dw"]
+                st["dw_ema"].mul_(0.85).add_(dw_flat, alpha=0.15)
+                st["v_slow"].mul_(0.94).add_(dw_flat, alpha=0.06)
+            else:
+                st["dw_ema"] = dw_flat.clone()
+                st["v_slow"] = dw_flat.clone()
+                st["accel"] = torch.zeros_like(dw_flat)
+            st["prev_dw"] = dw_flat
 
         return {
             "mean_conf": float(self.last_leap_conf.mean().item()),

@@ -1,40 +1,47 @@
 {
   "gpu": "Tesla T4",
   "yoco_medium_13_5m_ms_per_step": {
-    "AdamW": 88.1,
-    "NorMuon (PolarExp)": 148.7,
+    "AdamW": 84.6,
+    "NorMuon (5-step)": 137.1,
     "NWL-1 (Eager)": 336.4,
-    "NWL-1 (Compiled)": 247.3,
-    "NWL-1 1.0 (Triton+BMM)": 227.7
+    "NWL-1 (Compiled)": 243.9,
+    "NWL-1 1.0 (Triton R2, 5-st)": 159.1,
+    "NWL-1 1.0 (Triton R2, 3-st)": 140.9
   },
   "sparse_moe_large_14_4m_ms_per_step": {
-    "AdamW": 137.5,
-    "NorMuon (PolarExp)": 280.1,
+    "AdamW": 133.5,
+    "NorMuon (5-step)": 254.4,
     "NWL-1 (Eager)": 581.6,
     "NWL-1 (Compiled)": 524.2,
-    "NWL-1 1.0 (Triton+BMM)": 325.9
+    "NWL-1 1.0 (Triton R2, 5-st)": 186.3,
+    "NWL-1 1.0 (Triton R2, 3-st)": 166.8
   },
   "qwen25_3b_qlora_29_9m_ms_per_step": {
-    "AdamW (lr=2e-4)": 844.0,
-    "NorMuon (PolarExp)": 1656.0,
+    "AdamW": 762.1,
+    "NorMuon (5-step)": 1574.3,
     "NWL-1 (Pre-ZeroSync)": 3284.0,
-    "NWL-1 1.0 (Zero-Sync)": 2513.0
+    "NWL-1 (Zero-Sync)": 2513.0,
+    "NWL-1 1.0 (Triton R2, 5-st)": 961.1
   },
-  "triton_bmm_speedup_summary": {
-    "SparseMoE_14_4M_opt_ms": {
-      "compiled": 393.2,
-      "triton_plus_bmm": 209.9,
-      "speedup_x": 1.87
+  "optimizer_only_ms_r2": {
+    "YOCO_13_5M": {
+      "AdamW": 5.0,
+      "NorMuon": 59.5,
+      "NWL1_R2_5st": 78.5,
+      "NWL1_R2_3st": 60.4
     },
-    "SparseMoE_14_4M_total_ms": {
-      "eager": 581.6,
-      "triton_plus_bmm": 325.9,
-      "speedup_pct": 44.0
+    "SparseMoE_14_4M": {
+      "AdamW": 3.6,
+      "NorMuon": 137.0,
+      "NWL1_R2_5st": 56.3,
+      "NWL1_R2_3st": 45.2,
+      "speedup_vs_normuon_x": 2.43
     },
-    "YOCO_13_5M_total_ms": {
-      "eager": 336.4,
-      "triton_plus_bmm": 227.7,
-      "speedup_pct": 32.3
+    "Qwen25_3B_QLoRA": {
+      "AdamW": 13.4,
+      "NorMuon": 799.4,
+      "NWL1_R2_5st": 164.0,
+      "speedup_vs_normuon_x": 4.87
     }
   }
 }
