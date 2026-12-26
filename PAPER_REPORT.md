@@ -1,4 +1,4 @@
-# Technical Report: Task-Agnostic Hierarchical Neural Weight Editors (`Neural Weight Leap v3`)
+# Technical Report: Task-Agnostic Hierarchical Neural Weight Editors (`Neural Weight Leap`)
 
 **Author:** `tsuyu122`  
 **Repository:** `tsuyu122/neural-weight-leap` (private)  
@@ -14,7 +14,7 @@ Can a tiny neural network — **~25,000 parameters**, trained solely on small pr
 1. **`HierarchicalNeuralOptimizer` (`NeuralOpt-Pure`, `25,158` params; `NeuralOpt-Muon`, `25,174` params):** replaces `AdamW`/`Muon` entirely from `step 0`, trained in two stages (online multi-task imitation followed by differentiable 3-step unrolled meta-training directly on validation loss via `torch.func.functional_call`).
 2. **`Meta-Leap+Verify` (`25,075` params):** predicts gradient-free multi-step weight jumps ($\Delta W_{t \to t+8}$) fine-tuned directly on post-leap validation loss $\mathcal{L}_{\text{val}}(W_t + \Delta W_{\text{leap}}) - \mathcal{L}_{\text{val}}(W_t)$.
 
-Across **four zero-shot scaled benchmarks** (`WideCNN 1.5M`, `ResNetTiny 4.0M` on unseen **CIFAR-10**, `YOCO-Medium 13.5M` LM, and `WideConvAE 1.0M` denoising **MSE** on unseen **CIFAR-10**), **`NeuralOpt-Pure` beats tuned `AdamW` in wall-clock time on both `ResNetTiny 4.0M` (`19.43%` vs `17.46%` acc, 4× lower seed variance) and `YOCO-Medium 13.5M` (`ppl 11.95` vs `12.02` using 42% fewer backprop steps)**. Adding **direct post-leap meta-loss** raises gradient-free jump acceptance from **`0–8%` (v2 imitation)** to **`50.0%` (`YOCO-Medium 13.5M`), `75.8%` (`WideCNN 1.5M`), and `100.0%` (`ResNetTiny 4.0M`)**. Finally, our empirical scaling curve (`207k → 44.88M` parameters) confirms sub-linear editor growth (`slope b = 0.43–0.49`, $R^2 > 0.90$), projecting relative overhead shrinking from `+194–337%` at `<1M` down to **`+21.4%` at `7B` parameters** (uncompiled eager Python).
+Across **four zero-shot scaled benchmarks** (`WideCNN 1.5M`, `ResNetTiny 4.0M` on unseen **CIFAR-10**, `YOCO-Medium 13.5M` LM, and `WideConvAE 1.0M` denoising **MSE** on unseen **CIFAR-10**), **`NeuralOpt-Pure` beats tuned `AdamW` in wall-clock time on both `ResNetTiny 4.0M` (`19.43%` vs `17.46%` acc, 4× lower seed variance) and `YOCO-Medium 13.5M` (`ppl 11.95` vs `12.02` using 42% fewer backprop steps)**. Adding **direct post-leap meta-loss** raises gradient-free jump acceptance from **`0–8%` (imitation training only)** to **`50.0%` (`YOCO-Medium 13.5M`), `75.8%` (`WideCNN 1.5M`), and `100.0%` (`ResNetTiny 4.0M`)**. Finally, our empirical scaling curve (`207k → 44.88M` parameters) confirms sub-linear editor growth (`slope b = 0.43–0.49`, $R^2 > 0.90$), projecting relative overhead shrinking from `+194–337%` at `<1M` down to **`+21.4%` at `7B` parameters** (uncompiled eager Python).
 
 ---
 
