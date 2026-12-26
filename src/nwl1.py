@@ -190,10 +190,10 @@ class NWL1Editor(nn.Module):
         self.ctrl_head = nn.Linear(d_tensor, 2 * h_micro + 6)
         nn.init.normal_(self.ctrl_head.weight, std=0.01)
         nn.init.zeros_(self.ctrl_head.bias)
-        # Positive mild init so sparse ReLU(tanh(z)) gate starts open and learns to zero oscillatory layers
+        # Smooth sigmoid init in the 85-91% acceptance sweet spot (STE gate never dies!)
         with torch.no_grad():
-            self.ctrl_head.bias[2 * h_micro + 3] = 0.35   # relu(tanh(0.35)) ≈ 0.34
-            self.ctrl_head.bias[2 * h_micro + 4] = -0.4   # 0.5 + 7.5*sigmoid(-0.4) ≈ 3.5
+            self.ctrl_head.bias[2 * h_micro + 3] = -0.5   # sigmoid(-0.5) ≈ 0.38
+            self.ctrl_head.bias[2 * h_micro + 4] = -1.1   # 1.0 + 9.0*sigmoid(-1.1) ≈ 3.25
             self.ctrl_head.bias[2 * h_micro + 5] = 0.0    # accel mix starts neutral
 
         # Level 3: Lightweight FiLM ParamMicroMLP (h=12)
@@ -237,15 +237,18 @@ class NWL1Editor(nn.Module):
         raw = self.ctrl_head(self.out_ln(x))  # [N_t, 2*H + 5]
 
         H = self.h_micro
+        p_conf = torch.sigmoid(raw[:, 2 * H + 3])
+        # Straight-Through Sparse Gate: exact 0.0 below 0.15 in forward, smooth gradient in backward (zero dead ReLU!)
+        hard_conf = p_conf * (p_conf > 0.15).to(p_conf.dtype)
+        leap_conf = hard_conf + (p_conf - p_conf.detach())
         ctrl = {
             "gamma": 1.0 + 0.5 * torch.tanh(raw[:, :H]),
             "beta": 0.5 * torch.tanh(raw[:, H:2 * H]),
             "g_base": F.softplus(raw[:, 2 * H] + 0.5),
             "g_wd": torch.sigmoid(raw[:, 2 * H + 1] - 4.0) * 0.01,
             "step_mult": torch.exp(raw[:, 2 * H + 2].clamp(-2.5, 2.0)),
-            # Learned sparse gate: exact 0.0 for oscillatory layers, (0, 1) for smooth layers!
-            "leap_conf": F.relu(torch.tanh(raw[:, 2 * H + 3])),
-            "leap_scale": 0.5 + 7.5 * torch.sigmoid(raw[:, 2 * H + 4]),     # (0.5, 8.0)
+            "leap_conf": leap_conf,
+            "leap_scale": 1.0 + 9.0 * torch.sigmoid(raw[:, 2 * H + 4]),     # (1.0, 10.0)
             "leap_accel": 0.5 * torch.tanh(raw[:, 2 * H + 5]),              # (-0.5, +0.5)
         }
         return ctrl, new_hg, new_ht
@@ -558,24 +561,26 @@ class FastLiveNWL1Optimizer:
         self,
         probe_fn: Callable[[nn.Module], float],
         alphas: Tuple[float, ...] = (1.0, 0.5, 0.25, 0.125),
-        min_conf: float = 0.10,
+        min_conf: float = 0.05,
+        try_double: bool = True,
     ) -> dict:
         """
-        Reversible in-place Binary-Search Leap-of-Faith (ZERO extra full-model VRAM copy!):
-          Tries ΔW = alpha * (c[l] * s[l] * dw_ema[l]) for alpha in (1.0, 0.5, 0.25).
-          Accepts the first alpha that strictly lowers `probe_fn(model)`.
-          If all fail, rolls back EXACTLY to W_base (alpha=0.0).
+        Reversible in-place Doubling + Binary-Search Leap-of-Faith (ZERO extra full-model VRAM copy!):
+          1) Computes curved per-layer delta ΔW = c[l] * s[l] * (v_slow[l] + a[l] * accel[l]).
+          2) Tries α = 1.0 first:
+             - If L(1.0) < L_base and try_double=True, tries α = 2.0 (and 3.0 if 2.0 beats 1.0!)
+               so genuinely smooth valleys yield massive multi-step jumps in 2-3 cheap forwards!
+             - Otherwise backtracks through remaining alphas (0.5 -> 0.25 -> 0.125 -> exact rollback 0.0).
         """
-        if self.last_leap_conf is None or any(st["dw_ema"] is None for st in self.states):
-            return {"accepted": False, "alpha": 0.0, "base_loss": 0.0, "new_loss": 0.0, "probes": 0}
+        if self.last_leap_conf is None or any(st["v_slow"] is None for st in self.states):
+            return {"accepted": False, "alpha": 0.0, "base_loss": 0.0, "new_loss": 0.0, "delta_loss": 0.0, "probes": 0}
 
         mean_conf = float(self.last_leap_conf.mean().item())
         if mean_conf < min_conf:
             self.loss_tracker.record_leap_outcome(False, 0.0)
-            return {"accepted": False, "alpha": 0.0, "base_loss": 0.0, "new_loss": 0.0, "probes": 0}
+            return {"accepted": False, "alpha": 0.0, "base_loss": 0.0, "new_loss": 0.0, "delta_loss": 0.0, "probes": 0}
 
         base_loss = probe_fn(self.model)
-        # Precompute curved per-layer leap: c_eff[l] * s[l] * (v_slow[l] + accel_mix[l] * accel[l])
         deltas = []
         confs = self.last_leap_conf.tolist()
         scales = self.last_leap_scale.tolist()
@@ -595,19 +600,50 @@ class FastLiveNWL1Optimizer:
 
         cur_alpha = 0.0
         probes = 0
-        for a in alphas:
-            step_a = a - cur_alpha  # negative when backing off
-            for p, d in zip(self.params, deltas):
-                if d is not None:
-                    p.add_(d, alpha=step_a)
-            cur_alpha = a
+
+        def move_to(target_a: float):
+            nonlocal cur_alpha
+            diff = target_a - cur_alpha
+            if abs(diff) > 1e-9:
+                for p, d in zip(self.params, deltas):
+                    if d is not None:
+                        p.add_(d, alpha=diff)
+                cur_alpha = target_a
+
+        # Test first alpha (1.0)
+        a0 = alphas[0]
+        move_to(a0)
+        l0 = probe_fn(self.model)
+        probes += 1
+
+        if math.isfinite(l0) and l0 < base_loss:
+            best_a, best_l = a0, l0
+            if try_double:
+                for expand_a in (a0 * 2.0, a0 * 4.0, a0 * 8.0):
+                    move_to(expand_a)
+                    l_exp = probe_fn(self.model)
+                    probes += 1
+                    if math.isfinite(l_exp) and l_exp < best_l:
+                        best_a, best_l = expand_a, l_exp
+                    else:
+                        break
+            move_to(best_a)
+            self.loss_tracker.record_leap_outcome(True, best_a)
+            return {
+                "accepted": True,
+                "alpha": best_a,
+                "base_loss": base_loss,
+                "new_loss": best_l,
+                "delta_loss": best_l - base_loss,
+                "probes": probes,
+            }
+
+        # Backtracking binary search
+        for a in alphas[1:]:
+            move_to(a)
             new_loss = probe_fn(self.model)
             probes += 1
             if math.isfinite(new_loss) and new_loss < base_loss:
-                # Damp velocity slightly to avoid post-leap overshoot
-                for st in self.states:
-                    if st["dw_ema"] is not None:
-                        st["dw_ema"].mul_(0.8)
                 self.loss_tracker.record_leap_outcome(True, a)
                 return {
                     "accepted": True,
@@ -619,9 +655,7 @@ class FastLiveNWL1Optimizer:
                 }
 
         # Exact rollback to W_base
-        for p, d in zip(self.params, deltas):
-            if d is not None:
-                p.add_(d, alpha=-cur_alpha)
+        move_to(0.0)
         self.loss_tracker.record_leap_outcome(False, 0.0)
         return {
             "accepted": False,
@@ -1029,9 +1063,10 @@ def train_nwl1_3stage(
         post_loss = val_fl(mdl, {**frozen_dict, **leaped_dict, **buf_dict}, n_roll + leap_horizon)
         rel_leap = (post_loss - base_loss_val) / (abs(base_loss_val) + 1e-4)
         if torch.isfinite(rel_leap):
-            # Mild target sparsity encourages keeping smooth layers open while letting oscillatory layers hit 0
-            conf_mean = ctrl["leap_conf"].mean()
-            reg = 0.003 * ((conf_mean - 0.25) ** 2)
+            # Reward big profitable leaps without artificially squashing confidence to 0.25!
+            eff_mag = (ctrl["leap_conf"] * ctrl["leap_scale"]).mean()
+            # Mild barrier only if eff_mag collapses below 1.0
+            reg = 0.002 * F.relu(1.5 - eff_mag)
             (rel_leap + reg).backward()
             torch.nn.utils.clip_grad_norm_(editor.parameters(), 1.0)
             meta_opt.step()
