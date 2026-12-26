@@ -349,3 +349,108 @@ class OnlineTrajectoryState:
             leap = (pred_norm.float().clamp(-25.0, 25.0) * dw_rms).view_as(p)
             leaps.append(leap)
         return leaps
+
+
+# ==============================================================================
+# Stage B: Meta-Loss Fine-Tuning Directly on Post-Leap Validation Loss!
+# ==============================================================================
+
+def finetune_leap_with_meta_loss(
+    editor: HierarchicalLeapEditor,
+    model_fn,
+    step_batch_fn,
+    val_loss_fn,
+    device: torch.device,
+    muon_builder,
+    outer_iters: int = 80,
+    warmup_steps: int = 12,
+    meta_lr: float = 1e-3,
+    lambda_imit: float = 0.05,
+    leap_k: int = 8,
+    seed: int = 123,
+) -> dict:
+    """
+    Fine-tunes `HierarchicalLeapEditor` directly on POST-LEAP validation loss:
+        L_meta = L_val(W_t + ΔW_leap) - L_val(W_t) + lambda_imit * smooth_l1(ΔW_leap, 0)
+    Uses `torch.func.functional_call` so gradients flow cleanly through the post-leap
+    forward pass into the ~25k editor parameters, automatically penalizing orthogonal
+    errors that climb high-curvature Hessian walls!
+    """
+    from torch.func import functional_call
+
+    torch.manual_seed(seed)
+    meta_opt = torch.optim.Adam(editor.parameters(), lr=meta_lr)
+    editor.train()
+
+    amp_dtype = torch.bfloat16 if (device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
+    use_amp = (device.type == "cuda")
+
+    # Maintain a live training model + trajectory buffer, resetting periodically
+    def reset_env(s):
+        torch.manual_seed(s)
+        m = model_fn().to(device)
+        o = muon_builder(m)
+        ts = OnlineTrajectoryState(m, device)
+        lt = GlobalLossTracker(leap_k=leap_k)
+        return m, o, ts, lt
+
+    model, opt, traj_state, loss_tracker = reset_env(seed)
+    loss_hist = []
+    gain_hist = []
+    t_reset_every = 40
+
+    for it in range(outer_iters):
+        if it > 0 and it % t_reset_every == 0:
+            model, opt, traj_state, loss_tracker = reset_env(seed + it)
+
+        # Warm up a few real steps so trajectory buffer is populated
+        n_warm = warmup_steps if it % t_reset_every == 0 else 4
+        params = [p for p in model.parameters() if p.requires_grad]
+        names = [n for n, p in model.named_parameters() if p.requires_grad]
+
+        for w_s in range(n_warm):
+            prev_p = [p.detach().reshape(-1).float().clone() for p in params]
+            model.train()
+            opt.zero_grad(set_to_none=True)
+            with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=use_amp):
+                l = step_batch_fn(model, it * 4 + w_s)
+            l.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0)
+            opt.step()
+            g_dw_norm, g_w_norm = traj_state.update(params, prev_p)
+
+        # Compute baseline val_loss (detached) and differentiable leap
+        model.eval()
+        with torch.no_grad():
+            pre_loss = float(val_loss_fn(model).item())
+        g_feat = loss_tracker.update_and_get_features(pre_loss, g_dw_norm, g_w_norm, device)
+
+        # Differentiable leap dictionary for functional_call
+        new_params = {}
+        reg_pen = 0.0
+        for tid, (name, p) in enumerate(zip(names, params)):
+            t_feat, p_feat, dw_rms = traj_state.build_tensor_inputs(tid, p)
+            pred_norm = editor.forward_tensor(g_feat, t_feat, p_feat)
+            leap = pred_norm.clamp(-25.0, 25.0) * dw_rms
+            new_params[name] = p.detach() + leap.view_as(p)
+            reg_pen = reg_pen + (pred_norm.pow(2).mean())
+        reg_pen = reg_pen / max(len(names), 1)
+
+        # Differentiable post-leap validation loss!
+        meta_opt.zero_grad(set_to_none=True)
+        post_loss = val_loss_fn(model, params_override=new_params)
+        delta_loss = post_loss - pre_loss
+        meta_loss = delta_loss + lambda_imit * reg_pen * 0.05
+        meta_loss.backward()
+        torch.nn.utils.clip_grad_norm_(editor.parameters(), 1.0)
+        meta_opt.step()
+
+        loss_hist.append(float(meta_loss.item()))
+        gain_hist.append(float(delta_loss.item()))
+
+    return {
+        "meta_loss_hist": loss_hist,
+        "post_leap_delta_loss_hist": gain_hist,
+        "mean_delta_loss_first10": float(sum(gain_hist[:10]) / max(len(gain_hist[:10]), 1)),
+        "mean_delta_loss_last10": float(sum(gain_hist[-10:]) / max(len(gain_hist[-10:]), 1)),
+    }

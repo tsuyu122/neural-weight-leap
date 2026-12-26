@@ -1,0 +1,20 @@
+benchmark,method,best_loss_mean,best_loss_std,best_ppl_mean,best_acc_mean,best_acc_std,steps_mean,accept_rate_mean
+WideCNN 1.5M (FashionMNIST 7x),AdamW,0.51252,0.00629,1.6695,0.8083,0.00432,107.0,0.0
+WideCNN 1.5M (FashionMNIST 7x),Muon+AdamW,0.29854,0.00493,1.3479,0.89163,0.00192,103.0,0.0
+WideCNN 1.5M (FashionMNIST 7x),NeuralOpt-Pure,0.54822,0.02163,1.7306,0.79487,0.00886,74.3,0.0
+WideCNN 1.5M (FashionMNIST 7x),NeuralOpt-Muon,0.33143,0.00487,1.393,0.87887,0.00148,72.0,0.0
+WideCNN 1.5M (FashionMNIST 7x),Muon + Meta-Leap,0.30664,0.01261,1.359,0.88713,0.00422,89.0,0.7576
+ResNetTiny 4.0M (CIFAR-10 19x),AdamW,2.16841,0.00635,8.7446,0.17456,0.01807,30.0,0.0
+ResNetTiny 4.0M (CIFAR-10 19x),Muon+AdamW,1.49516,0.00895,4.4602,0.45793,0.01317,30.0,0.0
+ResNetTiny 4.0M (CIFAR-10 19x),NeuralOpt-Pure,2.15022,0.01326,8.5875,0.19425,0.00444,25.7,0.0
+ResNetTiny 4.0M (CIFAR-10 19x),NeuralOpt-Muon,1.79111,0.04424,6.002,0.36255,0.01964,25.0,0.0
+ResNetTiny 4.0M (CIFAR-10 19x),Muon + Meta-Leap,1.55402,0.01288,4.7309,0.44425,0.00905,27.7,1.0
+YOCO-Medium 13.5M (Shakespeare 65x),AdamW,2.48657,0.00192,12.02,,,98.0,0.0
+YOCO-Medium 13.5M (Shakespeare 65x),Muon+AdamW,2.06663,0.00981,7.8985,,,81.0,0.0
+YOCO-Medium 13.5M (Shakespeare 65x),NeuralOpt-Pure,2.48081,0.00172,11.951,,,57.0,0.0
+YOCO-Medium 13.5M (Shakespeare 65x),NeuralOpt-Muon,2.35142,0.04971,10.5133,,,50.0,0.0
+YOCO-Medium 13.5M (Shakespeare 65x),Muon + Meta-Leap,2.15535,0.00345,8.6309,,,68.0,0.5
+WideConvAE 1.0M (CIFAR-10 MSE),AdamW,0.15676,0.01616,1.1699,,,136.0,0.0
+WideConvAE 1.0M (CIFAR-10 MSE),Muon+AdamW,0.04341,0.00073,1.0444,,,132.0,0.0
+WideConvAE 1.0M (CIFAR-10 MSE),NeuralOpt-Pure,0.18798,0.01803,1.207,,,84.3,0.0
+WideConvAE 1.0M (CIFAR-10 MSE),NeuralOpt-Muon,0.07477,0.00338,1.0776,,,81.7,0.0

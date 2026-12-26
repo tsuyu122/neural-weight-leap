@@ -292,3 +292,50 @@ class YOCOLanguageModel(nn.Module):
         for blk in self.cross_blocks:
             x = blk(x, k_s, v_s)
         return self.lm_head(self.final_norm(x))
+
+
+# ==============================================================================
+# 5. Scaled Unseen-Objective Model: WideConvAutoencoder (~1.0M params, CIFAR-10 RGB MSE)
+# ==============================================================================
+
+class WideConvAutoencoder(nn.Module):
+    """
+    ~1.0M param RGB denoising autoencoder for CIFAR-10 (3x32x32).
+    Tests zero-shot transfer to BOTH an unseen dataset (CIFAR-10) AND an unseen
+    regression objective (MSE denoising) at ~6x larger scale than ConvAutoencoder.
+    """
+    def __init__(self):
+        super().__init__()
+        self.enc1 = nn.Conv2d(3, 64, 3, stride=2, padding=1)    # 16x16
+        self.egn1 = nn.GroupNorm(8, 64)
+        self.enc2 = nn.Conv2d(64, 128, 3, stride=2, padding=1)  # 8x8
+        self.egn2 = nn.GroupNorm(16, 128)
+        self.mid1 = nn.Conv2d(128, 192, 3, padding=1)
+        self.mgn1 = nn.GroupNorm(16, 192)
+        self.mid2 = nn.Conv2d(192, 192, 3, padding=1)
+        self.mgn2 = nn.GroupNorm(16, 192)
+        self.mid3 = nn.Conv2d(192, 128, 3, padding=1)
+        self.mgn3 = nn.GroupNorm(16, 128)
+        self.dec1 = nn.ConvTranspose2d(128, 64, 4, stride=2, padding=1)  # 16x16
+        self.dgn1 = nn.GroupNorm(8, 64)
+        self.dec2 = nn.ConvTranspose2d(64, 32, 4, stride=2, padding=1)   # 32x32
+        self.dgn2 = nn.GroupNorm(8, 32)
+        self.head = nn.Conv2d(32, 3, 3, padding=1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = F.gelu(self.egn1(self.enc1(x)))
+        h = F.gelu(self.egn2(self.enc2(h)))
+        h = F.gelu(self.mgn1(self.mid1(h)))
+        h = F.gelu(self.mgn2(self.mid2(h)))
+        h = F.gelu(self.mgn3(self.mid3(h)))
+        h = F.gelu(self.dgn1(self.dec1(h)))
+        h = F.gelu(self.dgn2(self.dec2(h)))
+        return self.head(h)
+
+
+def build_yoco_large_probe() -> YOCOLanguageModel:
+    """~35M param YOCO-Large model used for Phase 4 scaling curve measurements."""
+    return YOCOLanguageModel(
+        vocab_size=256, dim=576, n_self=6, n_cross=6, n_heads=9,
+        max_seq_len=192, window_size=64,
+    )
