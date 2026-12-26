@@ -1,7 +1,7 @@
 # Technical Report: Task-Agnostic Hierarchical Neural Weight Editors (`Neural Weight Leap`)
 
 **Author:** `tsuyu122`  
-**Repository:** `tsuyu122/neural-weight-leap` (private)  
+**Repository:** `tsuyu122/neural-weight-leap`  
 **Hardware:** Google Colab `Tesla T4` (15.64 GB VRAM, `bf16=True` emulation via PyTorch AMP)  
 **Statistical Protocol:** 3 independent random seeds (`101, 202, 303`) reported as `mean ± std`.
 
