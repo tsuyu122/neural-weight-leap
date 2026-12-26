@@ -1,0 +1,272 @@
+{
+  "WideCNN 1.5M (FashionMNIST)": {
+    "target_adam": 0.5452,
+    "ttt_adam": {
+      "AdamW": 16.33,
+      "AdamW + NeuralLeap": null
+    },
+    "target_muon": 0.3209,
+    "ttt_muon": {
+      "Muon+AdamW": 14.036,
+      "Muon + LinearLeap": 14.592,
+      "Muon + NeuralLeap": 16.105
+    },
+    "summaries": [
+      {
+        "label": "AdamW",
+        "wall_sec": 18.11,
+        "leap_overhead_sec": 0.0,
+        "leap_overhead_pct": 0.0,
+        "real_steps": 117,
+        "leaps_attempted": 0,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 0.5152187438964844,
+        "best_val_ppl": 1.674004640048513,
+        "best_val_acc": 0.8106,
+        "time_to_best_sec": 18.11
+      },
+      {
+        "label": "AdamW + NeuralLeap",
+        "wall_sec": 18.062,
+        "leap_overhead_sec": 1.34,
+        "leap_overhead_pct": 7.42,
+        "real_steps": 101,
+        "leaps_attempted": 12,
+        "leaps_accepted": 1,
+        "accept_rate": 0.0833,
+        "mean_accepted_scale": 0.237,
+        "best_val_loss": 0.5549810623168945,
+        "best_val_ppl": 1.7419079967600766,
+        "best_val_acc": 0.7926,
+        "time_to_best_sec": 18.0615
+      },
+      {
+        "label": "Muon+AdamW",
+        "wall_sec": 18.106,
+        "leap_overhead_sec": 0.0,
+        "leap_overhead_pct": 0.0,
+        "real_steps": 113,
+        "leaps_attempted": 0,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 0.2909065994262695,
+        "best_val_ppl": 1.3376396418053027,
+        "best_val_acc": 0.8941,
+        "time_to_best_sec": 18.1058
+      },
+      {
+        "label": "Muon + LinearLeap",
+        "wall_sec": 18.039,
+        "leap_overhead_sec": 0.807,
+        "leap_overhead_pct": 4.47,
+        "real_steps": 108,
+        "leaps_attempted": 13,
+        "leaps_accepted": 1,
+        "accept_rate": 0.0769,
+        "mean_accepted_scale": 0.033,
+        "best_val_loss": 0.3046546653747559,
+        "best_val_ppl": 1.3561565943027412,
+        "best_val_acc": 0.8884,
+        "time_to_best_sec": 15.0372
+      },
+      {
+        "label": "Muon + NeuralLeap",
+        "wall_sec": 18.119,
+        "leap_overhead_sec": 1.24,
+        "leap_overhead_pct": 6.84,
+        "real_steps": 98,
+        "leaps_attempted": 12,
+        "leaps_accepted": 1,
+        "accept_rate": 0.0833,
+        "mean_accepted_scale": 0.083,
+        "best_val_loss": 0.3020972213745117,
+        "best_val_ppl": 1.3526927309634629,
+        "best_val_acc": 0.8902,
+        "time_to_best_sec": 18.119
+      }
+    ]
+  },
+  "ResNetTiny 4.0M (CIFAR-10 UNSEEN)": {
+    "target_adam": 2.106,
+    "ttt_adam": {
+      "AdamW": 29.399,
+      "AdamW + NeuralLeap": 32.111
+    },
+    "target_muon": 1.4244,
+    "ttt_muon": {
+      "Muon+AdamW": 33.468,
+      "Muon + LinearLeap": 35.409,
+      "Muon + NeuralLeap": null
+    },
+    "summaries": [
+      {
+        "label": "AdamW",
+        "wall_sec": 35.496,
+        "leap_overhead_sec": 0.0,
+        "leap_overhead_pct": 0.0,
+        "real_steps": 39,
+        "leaps_attempted": 0,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 2.0759552717208862,
+        "best_val_ppl": 7.972158400193985,
+        "best_val_acc": 0.20849609375,
+        "time_to_best_sec": 35.4964
+      },
+      {
+        "label": "AdamW + NeuralLeap",
+        "wall_sec": 35.747,
+        "leap_overhead_sec": 1.726,
+        "leap_overhead_pct": 4.83,
+        "real_steps": 36,
+        "leaps_attempted": 4,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 2.0683129727840424,
+        "best_val_ppl": 7.911464996493335,
+        "best_val_acc": 0.22216796875,
+        "time_to_best_sec": 35.7474
+      },
+      {
+        "label": "Muon+AdamW",
+        "wall_sec": 35.31,
+        "leap_overhead_sec": 0.0,
+        "leap_overhead_pct": 0.0,
+        "real_steps": 38,
+        "leaps_attempted": 0,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 1.3943904042243958,
+        "best_val_ppl": 4.032515618738156,
+        "best_val_acc": 0.49951171875,
+        "time_to_best_sec": 35.31
+      },
+      {
+        "label": "Muon + LinearLeap",
+        "wall_sec": 35.646,
+        "leap_overhead_sec": 1.317,
+        "leap_overhead_pct": 3.69,
+        "real_steps": 37,
+        "leaps_attempted": 4,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 1.4211304485797882,
+        "best_val_ppl": 4.1417998866159085,
+        "best_val_acc": 0.494873046875,
+        "time_to_best_sec": 35.6455
+      },
+      {
+        "label": "Muon + NeuralLeap",
+        "wall_sec": 35.448,
+        "leap_overhead_sec": 1.788,
+        "leap_overhead_pct": 5.04,
+        "real_steps": 35,
+        "leaps_attempted": 4,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 1.4317545592784882,
+        "best_val_ppl": 4.186037403143194,
+        "best_val_acc": 0.480712890625,
+        "time_to_best_sec": 35.4481
+      }
+    ]
+  },
+  "YOCO-Medium 13.5M (Shakespeare)": {
+    "target_adam": 2.4281,
+    "ttt_adam": {
+      "AdamW": 36.949,
+      "AdamW + NeuralLeap": null
+    },
+    "target_muon": 1.9177,
+    "ttt_muon": {
+      "Muon+AdamW": 38.434,
+      "Muon + LinearLeap": 39.736,
+      "Muon + NeuralLeap": null
+    },
+    "summaries": [
+      {
+        "label": "AdamW",
+        "wall_sec": 40.049,
+        "leap_overhead_sec": 0.0,
+        "leap_overhead_pct": 0.0,
+        "real_steps": 140,
+        "leaps_attempted": 0,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 2.398132642110189,
+        "best_val_ppl": 11.00261137234757,
+        "best_val_acc": null,
+        "time_to_best_sec": 40.0493
+      },
+      {
+        "label": "AdamW + NeuralLeap",
+        "wall_sec": 40.04,
+        "leap_overhead_sec": 3.226,
+        "leap_overhead_pct": 8.06,
+        "real_steps": 114,
+        "leaps_attempted": 14,
+        "leaps_accepted": 1,
+        "accept_rate": 0.0714,
+        "mean_accepted_scale": 0.02,
+        "best_val_loss": 2.4788235823313394,
+        "best_val_ppl": 11.927224763269843,
+        "best_val_acc": null,
+        "time_to_best_sec": 38.5093
+      },
+      {
+        "label": "Muon+AdamW",
+        "wall_sec": 40.275,
+        "leap_overhead_sec": 0.0,
+        "leap_overhead_pct": 0.0,
+        "real_steps": 116,
+        "leaps_attempted": 0,
+        "leaps_accepted": 0,
+        "accept_rate": 0.0,
+        "mean_accepted_scale": 0.0,
+        "best_val_loss": 1.8877171277999878,
+        "best_val_ppl": 6.604274743619737,
+        "best_val_acc": null,
+        "time_to_best_sec": 40.2753
+      },
+      {
+        "label": "Muon + LinearLeap",
+        "wall_sec": 40.278,
+        "leap_overhead_sec": 1.059,
+        "leap_overhead_pct": 2.63,
+        "real_steps": 112,
+        "leaps_attempted": 14,
+        "leaps_accepted": 2,
+        "accept_rate": 0.1429,
+        "mean_accepted_scale": 0.089,
+        "best_val_loss": 1.9126667976379395,
+        "best_val_ppl": 6.771121954489499,
+        "best_val_acc": null,
+        "time_to_best_sec": 40.2776
+      },
+      {
+        "label": "Muon + NeuralLeap",
+        "wall_sec": 40.095,
+        "leap_overhead_sec": 2.725,
+        "leap_overhead_pct": 6.8,
+        "real_steps": 97,
+        "leaps_attempted": 12,
+        "leaps_accepted": 1,
+        "accept_rate": 0.0833,
+        "mean_accepted_scale": 0.14,
+        "best_val_loss": 1.9586395819981892,
+        "best_val_ppl": 7.089675579332511,
+        "best_val_acc": null,
+        "time_to_best_sec": 40.0948
+      }
+    ]
+  }
+}
