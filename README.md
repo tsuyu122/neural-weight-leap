@@ -119,7 +119,8 @@ editor.load_state_dict(load_file("checkpoints/nwl1-110k.safetensors", device=str
 editor.eval()
 
 # Drop-in replacement for any PyTorch model (Dense, Sparse MoE, CNN, LoRA)
-opt = FastLiveNWL1Optimizer(my_model, editor, device, lr_mult=1.0)
+# Pass `total_steps` to enable exact self-scheduled cosine decay over long runs (optional)
+opt = FastLiveNWL1Optimizer(my_model, editor, device, lr_mult=1.0, total_steps=num_steps)
 # Inside your training loop:
 #   loss.backward()
 #   opt.step(float(loss.item()))
@@ -145,8 +146,8 @@ python scripts/run_nwl1_qlora_zeroshot.py
 ## Honest Limitations
 
 - **Residual modulator over spectral/Adam directions:** `NWL-1` learns per-tensor step/weight-decay/FiLM modulation and a `0.25×` Micro-MLP residual on top of `Polar-Express NorMuon` and `Adam` directions (rather than a from-scratch update rule).
-- **Per-step wall-clock speed:** Although `NWL-1` beats `AdamW` and `NorMuon` in per-step sample efficiency on `YOCO-Medium 13.5M` and `SparseMoE-Large 14.4M` (and `leap_k=4` is 19% faster wall-clock than `NWL-1` without leap), per-step execution is still `1.7–3×` slower than `NorMuon`/`AdamW` due to per-tensor launches. A single contiguous flat-buffer `@triton.jit` kernel is the next engineering milestone.
-- **Short training horizons:** Benchmarks span 50–120 steps on a single Tesla T4; longer 1,000+ step runs against cosine-scheduled `AdamW`/`NorMuon` are planned next.
+- **Per-step wall-clock speed:** With [`src/triton_fused.py`](src/triton_fused.py) (per-tensor `@triton.jit` kernel + batched `bmm` Polar Express), `NWL-1 1.0` is now within **`1.16×` of `NorMuon`** on `SparseMoE-Large 14.4M` (`325.9 ms` vs `280.1 ms`) and `1.53×` on `YOCO-Medium 13.5M` (`227.7 ms` vs `148.7 ms`). Packing all tensors into a single contiguous flat buffer (1 global Triton launch per step) and adding native BF16 weight support are the next engineering milestones.
+- **Training horizons & hardware:** Multi-architecture sweeps run 50–120 steps and long-horizon stability is validated up to `1,000` steps on a single Tesla T4; multi-thousand-step pretraining on `100M+` models (e.g., FineWeb GPT-2 124M) remains future work.
 - **QLoRA scale:** On `Qwen2.5-3B` 4-bit QLoRA, `lr_mult=0.2` is currently needed for clean convergence (`raw 1.0×` overshoots).
 
 ---
