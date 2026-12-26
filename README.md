@@ -100,6 +100,8 @@ With [`src/triton_fused.py`](src/triton_fused.py) (zero-clone `@triton.jit` Pass
 | **`SparseMoE-Large 14.4M`** (180 tensors) | `134 ms` (`opt 4`) | `254 ms` (`opt 137`) | `582 ms` | **`186 ms` (`opt 56`)** *(3-st: **`167 ms`**)* | **`2.43×` faster opt (`-26.8%` total time vs `NorMuon`, `-68.0%` vs Eager!)** |
 | **`YOCO-Medium 13.5M`** | `85 ms` (`opt 5`) | `137 ms` (`opt 60`) | `336 ms` | **`159 ms` (`opt 79`)** *(3-st: **`141 ms`**, `opt 60`)* | **Ties `NorMuon` at 3-step PE (`-52.7%` vs Eager)** |
 
+*(Note: the `NorMuon (5-st)` baseline in [`src/spectral.py`](src/spectral.py) uses a standard serial per-tensor loop, whereas `NWL-1 1.0 (Triton R2)` groups same-shape 2D matrices into batched FP16 `torch.bmm` calls alongside the fused Triton Pass-1/Pass-2 kernels.)*
+
 ![Runtime Speed Progression](results/nwl1/fig_speed_progression.png)
 
 ---

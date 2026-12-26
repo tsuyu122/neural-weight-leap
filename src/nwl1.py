@@ -367,7 +367,6 @@ class FastLiveNWL1Optimizer:
         self.ns_steps = ns_steps
         self.lr_mult = lr_mult
         self.total_steps = total_steps
-        self.use_triton = use_triton and HAS_TRITON and (device.type == "cuda")
         self.use_batched_normuon = use_batched_normuon
         self._micro_fn = _fused_param_micro_update
         if use_compile and device.type == "cuda" and hasattr(torch, "compile"):
@@ -380,6 +379,11 @@ class FastLiveNWL1Optimizer:
 
         self.meta = extract_tensor_meta_v4(model)
         self.params = [p for p in model.parameters() if p.requires_grad]
+        # Triton Pass-2 operates in-place on contiguous FP32 weights; fall back cleanly for native BF16/FP16 params
+        self.use_triton = (
+            use_triton and HAS_TRITON and (device.type == "cuda")
+            and all(p.dtype == torch.float32 and p.is_contiguous() for p in self.params)
+        )
         self.loss_tracker = GlobalLossTrackerV4(leap_k=8, total_steps=total_steps)
         self.h_global: Optional[torch.Tensor] = None
         self.h_tensors: Optional[torch.Tensor] = None
@@ -481,7 +485,7 @@ class FastLiveNWL1Optimizer:
                 inv_bc2 = 1.0 / (1.0 - 0.95 ** t)
                 inv_bcv = 1.0 / (1.0 - self.b2 ** t)
                 ok = triton_fused_pass1_moments_stats(
-                    p.detach().view(-1), p.grad.detach().view(-1),
+                    p.detach().view(-1), p.grad.detach().reshape(-1),
                     st["m1"].view(-1), st["m2"].view(-1), st["v"].view(-1),
                     self._p1_stats[tid], self.b1, self.b2, inv_bc1,
                 )
@@ -591,7 +595,7 @@ class FastLiveNWL1Optimizer:
 
                 inv_bc1, inv_bc2, inv_bcv = inv_bc_list[tid]
                 triton_fused_pass2_micro_update(
-                    p.view(-1), p.grad.detach().view(-1),
+                    p.view(-1), p.grad.detach().reshape(-1),
                     st["m1"].view(-1), st["m2"].view(-1), st["v"].view(-1), u_flat,
                     st["prev_dw"], st["dw_ema"], st["v_slow"], st["accel"],
                     self._p2_cos_stats[tid],
