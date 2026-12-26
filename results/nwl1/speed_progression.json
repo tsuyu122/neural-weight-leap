@@ -1,0 +1,22 @@
+{
+  "gpu": "Tesla T4",
+  "yoco_medium_13_5m_ms_per_step": {
+    "AdamW": 88.1,
+    "NorMuon (PolarExp)": 148.7,
+    "NWL-1 (Eager)": 336.4,
+    "NWL-1 1.0 (Compiled)": 255.9
+  },
+  "sparse_moe_large_14_4m_ms_per_step": {
+    "AdamW": 137.5,
+    "NorMuon (PolarExp)": 280.1,
+    "NWL-1 (Eager)": 581.6,
+    "NWL-1 1.0 (Compiled)": 519.9
+  },
+  "qwen25_3b_qlora_29_9m_ms_per_step": {
+    "AdamW (lr=2e-4)": 844.0,
+    "NorMuon (PolarExp)": 1656.0,
+    "NWL-1 (Pre-ZeroSync)": 3284.0,
+    "NWL-1 1.0 (Zero-Sync)": 2513.0
+  },
+  "next_optimization_target": "Single contiguous flat parameter buffer + custom @triton.jit kernel (1 launch per step)."
+}

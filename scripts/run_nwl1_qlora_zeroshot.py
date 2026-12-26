@@ -156,7 +156,7 @@ def run_trial(label, method, base_model, lora_cfg, tr_toks, val_toks, device, ed
 
 
 def main():
-    os.makedirs("results/v4_nwl1", exist_ok=True)
+    os.makedirs("results/nwl1", exist_ok=True)
     device = torch.device("cuda")
     model_id = "Qwen/Qwen2.5-3B"
     print(f"=== Qwen2.5-3B 4-bit QLoRA Zero-Shot Benchmark (NWL-1 102K) ===", flush=True)
@@ -196,7 +196,7 @@ def main():
         r, base_model = run_trial(label, meth, base_model, lora_cfg, tr_toks, val_toks, device, editor)
         results.append(r)
 
-    with open("results/v4_nwl1/results_nwl1_qwen3b_qlora.json", "w") as f:
+    with open("results/nwl1/results_nwl1_qwen3b_qlora.json", "w") as f:
         json.dump({"model_id": model_id, "n_editor_params": ckpt["n_params"], "results": results}, f, indent=2)
 
     # Plot PPL vs Step and PPL vs Wall-Clock Seconds!
@@ -220,9 +220,9 @@ def main():
     ax2.legend(fontsize=7.5)
     fig.suptitle("Zero-Shot 30,200× Scale Transfer: Frozen NWL-1 (102K) Fine-Tuning Qwen2.5-3B (3.09B)", fontweight="bold")
     fig.tight_layout()
-    fig.savefig("results/v4_nwl1/fig_nwl1_qwen3b_qlora.png", dpi=200)
+    fig.savefig("results/nwl1/fig_nwl1_qwen3b_qlora.png", dpi=200)
     plt.close(fig)
-    print("Saved results/v4_nwl1/results_nwl1_qwen3b_qlora.json and fig_nwl1_qwen3b_qlora.png", flush=True)
+    print("Saved results/nwl1/results_nwl1_qwen3b_qlora.json and fig_nwl1_qwen3b_qlora.png", flush=True)
 
 
 if __name__ == "__main__":

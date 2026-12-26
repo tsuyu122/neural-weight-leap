@@ -48,7 +48,7 @@ flowchart LR
 | **`ResNetTiny 4.0M`** (CIFAR-10, loss / acc) | 120 | `1.991` (`23.69%`) | **`1.323` (`51.95%`)** | `1.432` (`47.42%`) | **2.0× higher accuracy than `AdamW`** |
 | **`WideConvAE 1.0M`** (CIFAR-10 RGB denoising, MSE) | 120 | `0.2110` | **`0.0533`** | `0.0739` | **2.85× lower MSE than `AdamW`** |
 
-![NWL-1 Zero-Shot Multi-Architecture Benchmarks](results/v4_nwl1/fig_nwl1_zeroshot_suite.png)
+![NWL-1 Zero-Shot Multi-Architecture Benchmarks](results/nwl1/fig_nwl1_zeroshot_suite.png)
 
 ### 2. Curved Sparse Leap-of-Faith — Backprop & Wall-Clock Acceleration
 
@@ -57,6 +57,8 @@ flowchart LR
 | **`YOCO-Medium 13.5M`** (120 steps) | `loss 2.123` (`ppl 8.35`, `30.71s`) | **`loss 2.095` (`ppl 8.12`, `leap_k=4`)** | **`71.4%`** (`α=1.00`, `ΔL=-0.0185`) | **`-33.3%` backprops (`80/120`), `-19.0%` wall-clock (`24.89s` vs `30.71s`)** |
 | **`ResNetTiny 4.0M`** (120 steps) | `loss 1.558` (`acc 44.82%`) | **`loss 1.455` (`acc 47.00%`, `leap_k=4`)** | **`85.7%`–`94.7%`** (`α=1.36–1.48`) | **`-39.4%` backprops (`72.7/120` at `leap_k=6`), `+2.18%` acc at `leap_k=4`** |
 | **`SparseMoE-Large 14.4M`** (100 steps) | `loss 2.245` (`ppl 9.44`) | `loss 2.258` (`ppl 9.56`, `leap_k=4`) | **`91.3%`–`100.0%`** (`α=0.87–1.02`) | `100%` local leap acceptance; neutral final loss |
+
+![NWL-1 Curved Doubling Leap Acceleration](results/nwl1/fig_nwl1_leap_acceleration.png)
 
 ### 3. Zero-Shot 3B LLM Fine-Tuning (`Qwen/Qwen2.5-3B`, 4-bit NF4 QLoRA, `29.93M` LoRA params)
 
@@ -70,14 +72,14 @@ Unseen corpus (*Alice in Wonderland*, 50 steps, Tesla T4):
 | **`NWL-1 (0.2×)`** | `125.6 s` (`2513 ms`) | **`2.624 → 1.955`** | **`13.80 → 7.06`** | Matches `AdamW` zero-shot (hit **`ppl 6.59`** at step 40!) |
 | `NWL-1 (raw 1.0×)` | `126.9 s` (`2538 ms`) | `2.624 → 4.742` *(overshoot)* | `13.80 → 114.7` | Pretraining `lr_2d` scale requires `lr_mult=0.2` on 3B QLoRA |
 
-![NWL-1 Zero-Shot Qwen2.5-3B QLoRA](results/v4_nwl1/fig_nwl1_qwen3b_qlora.png)
+![NWL-1 Zero-Shot Qwen2.5-3B QLoRA](results/nwl1/fig_nwl1_qwen3b_qlora.png)
 
 ### 4. Runtime Speed Progression (Tesla T4)
 
-Exact `ms/step` benchmarks tracked in [`results/v4_nwl1/speed_progression.json`](results/v4_nwl1/speed_progression.json):
+Exact `ms/step` benchmarks tracked in [`results/nwl1/speed_progression.json`](results/nwl1/speed_progression.json):
 - Eliminating per-tensor `.item()` syncs + 0-D GPU `shape_scales_t` (`torch.compile`) cut `YOCO-Medium 13.5M` step time to **`255.9 ms/st`** (-23.9%) and `SparseMoE-Large 14.4M` to **`519.9 ms/st`**.
 
-![Runtime Speed Progression](results/v4_nwl1/fig_speed_progression.png)
+![Runtime Speed Progression](results/nwl1/fig_speed_progression.png)
 
 ---
 
@@ -145,6 +147,6 @@ python scripts/run_nwl1_qlora_zeroshot.py
 | `run_nwl1.py` | End-to-end `NWL-1` training & zero-shot multi-architecture benchmark suite |
 | `scripts/run_nwl1_qlora_zeroshot.py` | Zero-shot 4-bit QLoRA benchmark on `Qwen/Qwen2.5-3B` |
 | `examples/quickstart_nwl1.py` | Minimal runnable zero-shot example |
-| `results/v4_nwl1/`, `results/unified_summary.json` | Raw benchmark JSONs, speed progression, and 200 DPI figures |
+| `results/nwl1/`, `results/unified_summary.json` | Raw benchmark JSONs, speed progression, and 200 DPI figures (historical runs archived in `results/archive/`) |
 | `tests/` | **12 automated unit tests** (`test_nwl1_sanity.py` + `test_v3_sanity.py`), run in GitHub Actions CI |
 | `PAPER_REPORT.md`, `LICENSE` | Full technical report and MIT License |

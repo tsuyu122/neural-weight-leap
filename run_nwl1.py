@@ -252,7 +252,7 @@ def run_single_eval(
 
 def main():
     os.makedirs("checkpoints", exist_ok=True)
-    os.makedirs("results/v4_nwl1", exist_ok=True)
+    os.makedirs("results/nwl1", exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"=== NWL-1 Research Suite | device={device} ===", flush=True)
     if device.type == "cuda":
@@ -366,7 +366,7 @@ def main():
         "gpu": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu",
         "results": all_results,
     }
-    with open("results/v4_nwl1/results_nwl1_summary.json", "w") as f:
+    with open("results/nwl1/results_nwl1_summary.json", "w") as f:
         json.dump(summary, f, indent=2)
 
     # Generate publication-grade comparison figure
@@ -390,9 +390,9 @@ def main():
 
     fig.suptitle("NWL-1 (102K params) — Zero-Shot Multi-Architecture Benchmarks (Dense, Sparse MoE, Vision, MSE)", fontsize=12, fontweight="bold")
     fig.tight_layout()
-    fig.savefig("results/v4_nwl1/fig_nwl1_zeroshot_suite.png", dpi=200)
+    fig.savefig("results/nwl1/fig_nwl1_zeroshot_suite.png", dpi=200)
     plt.close(fig)
-    print("\nSaved results/v4_nwl1/results_nwl1_summary.json and fig_nwl1_zeroshot_suite.png", flush=True)
+    print("\nSaved results/nwl1/results_nwl1_summary.json and fig_nwl1_zeroshot_suite.png", flush=True)
 
 
 if __name__ == "__main__":

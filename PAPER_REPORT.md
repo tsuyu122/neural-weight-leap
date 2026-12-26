@@ -166,11 +166,11 @@ To address v3's limitations (LoRA Muon divergence, v3 Stage B fixed curvature pl
 - **Zero-Shot `Qwen/Qwen2.5-3B` 4-bit QLoRA (`29.93M` LoRA params, 50 steps):**
   - **`NorMuon (PolarExp, LoRA-safe)`** eliminated v3's Muon divergence completely and beat both `AdamW` baselines: **`ppl 13.80 → 6.90`** (`loss 1.932`, `1656 ms/st`) vs `AdamW (2e-4)` `7.04` (`844 ms/st`) and `AdamW (1e-3)` `7.06` (`867 ms/st`).
   - **`NWL-1 (102K, 0.2×)`** matched `AdamW` at **`ppl 13.80 → 7.06`** (`loss 1.955`, `2513 ms/st`), while `NWL-1 (raw 1.0×)` diverged (`ppl 1592.8`) due to pretraining-scale `lr_2d ≈ 0.018`.
-- **Curved Sparse Doubling Leap-of-Faith (`NWL-1.0` final, `102,357` params, `results/v4_nwl1/leap_boost_results.json`):** Upgrading to a **Straight-Through Estimator (STE) sparse gate** (exact `0.0` below `0.15` in forward, smooth sigmoid gradient in backward — preventing dead-ReLU collapse), zig-zag-cancelling slow velocity (`v_slow`, `β=0.94`) + learned acceleration mix, and **Doubling + Binary-Search Line Search** (`1.0 → 2.0 → 4.0 → 8.0` or backtrack `0.5 → 0.25 → 0.125 → rollback`) achieved **genuine backprop and wall-clock acceleration**:
+- **Curved Sparse Doubling Leap-of-Faith (`NWL-1.0` final, `102,357` params, `results/nwl1/leap_boost_results.json`):** Upgrading to a **Straight-Through Estimator (STE) sparse gate** (exact `0.0` below `0.15` in forward, smooth sigmoid gradient in backward — preventing dead-ReLU collapse), zig-zag-cancelling slow velocity (`v_slow`, `β=0.94`) + learned acceleration mix, and **Doubling + Binary-Search Line Search** (`1.0 → 2.0 → 4.0 → 8.0` or backtrack `0.5 → 0.25 → 0.125 → rollback`) achieved **genuine backprop and wall-clock acceleration**:
   - **`YOCO-Medium 13.5M` (`leap_k=4`):** `71.4%` accept (`α=1.00`, `ΔL=-0.0185`), beat `no_leap` (`loss 2.095 / ppl 8.12` vs `2.123 / ppl 8.35`), reaching `no_leap`'s final loss with **`33.3%` fewer backprops (`80.0/120`)** and **`19.0%` faster real wall-clock time (`24.89s` vs `30.71s`)**!
   - **`ResNetTiny 4.0M CIFAR-10`:** `leap_k=4` beat `no_leap` by **`-0.103` loss and `+2.18%` acc (`47.00%` vs `44.82%`)** (`85.7%` accept, `α=1.36`); `leap_k=6` achieved **`94.7%` accept (`α=1.48`)** and **`39.4%` fewer backprops (`72.7/120`)**.
   - **`SparseMoE-Large 14.4M`:** **`100.0%` accept** (`leap_k=6`) and **`91.3%` accept** (`leap_k=4`, `α=1.02`), while zero-recompile `torch.compile` cut step times to **`255.9 ms/st`** (`YOCO-Medium`, -23.9%) and **`519.9 ms/st`** (`SparseMoE-Large`).
-- **Speed Bottleneck & Next Engineering Target:** Exact `ms/step` numbers are tracked in `results/v4_nwl1/speed_progression.json`. While zero-sync batched control and zero-recompile `torch.compile` cut overhead significantly, a true contiguous flat-buffer `@triton.jit` kernel (1 launch per step) is the clear next step for wall-clock parity.
+- **Speed Bottleneck & Next Engineering Target:** Exact `ms/step` numbers are tracked in `results/nwl1/speed_progression.json`. While zero-sync batched control and zero-recompile `torch.compile` cut overhead significantly, a true contiguous flat-buffer `@triton.jit` kernel (1 launch per step) is the clear next step for wall-clock parity.
 
 ---
 
@@ -179,5 +179,5 @@ To address v3's limitations (LoRA Muon divergence, v3 Stage B fixed curvature pl
 - Automated tests: `python -m unittest tests/test_v3_sanity.py tests/test_nwl1_sanity.py -v` (12/12 passing, also run via GitHub Actions CI).
 - Zero-shot quickstarts: `python examples/quickstart_nwl1.py` and `python examples/quickstart_zeroshot.py`.
 - Pre-trained frozen checkpoints: `checkpoints/nwl1.pt` (`411 KB`, `102,276` params) plus v3 checkpoints (`~107 KB` each).
-- Unified raw data: `results/unified_summary.json`, `results/v4_nwl1/`, `results/v3_scientific_proof/`.
+- Unified raw data: `results/unified_summary.json`, `results/nwl1/`, `results/v3_scientific_proof/`.
 - Full runs: `python run_nwl1.py`, `python scripts/run_nwl1_qlora_zeroshot.py`, and `python run_v3.py`.
