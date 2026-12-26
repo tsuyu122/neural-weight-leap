@@ -1063,5 +1063,69 @@
       "leap_first10_delta": 0.25967552065849303,
       "leap_last10_delta": -0.007881161570549012
     }
+  },
+  "v4_nwl1": {
+    "model": "NWL-1 (102,276 params, 411 KB)",
+    "architecture": "Global GRU (32d) + Fermion-inspired Cross-Layer Tensor Attention (80d, 4h) + Tensor GRU + FiLM Micro-MLP (h=12) + Polar-Express NorMuon",
+    "proxy_soup": [
+      "DenseGQA (599K)",
+      "HybridO1MoD (600K)",
+      "SparseMoE (340K)",
+      "LoRA-LM (101K)",
+      "CompactCNN (207K)",
+      "ConvAE-MSE (171K)"
+    ],
+    "zeroshot_2seed": {
+      "YOCO-Medium-13.5M": {
+        "adamw_ppl": 11.39,
+        "normuon_ppl": 7.91,
+        "nwl1_ppl": 7.06
+      },
+      "SparseMoE-Large-14.4M": {
+        "adamw_ppl": 12.14,
+        "normuon_ppl": 10.08,
+        "nwl1_ppl": 8.84
+      },
+      "ResNetTiny-4.0M-CIFAR": {
+        "adamw_acc": 23.69,
+        "normuon_acc": 51.95,
+        "nwl1_acc": 47.42
+      },
+      "WideConvAE-1.0M-MSE": {
+        "adamw_mse": 0.211,
+        "normuon_mse": 0.0533,
+        "nwl1_mse": 0.0739
+      }
+    },
+    "qwen25_3b_qlora_zeroshot": {
+      "adamw_2e4_ppl": 7.04,
+      "adamw_1e3_ppl": 7.06,
+      "normuon_polarexp_lora_safe_ppl": 6.9,
+      "nwl1_0_2x_ppl": 7.06,
+      "nwl1_raw_1_0x_ppl": 1592.83
+    },
+    "speed_progression": {
+      "gpu": "Tesla T4",
+      "yoco_medium_13_5m_ms_per_step": {
+        "AdamW": 88.1,
+        "NorMuon (PolarExp)": 148.7,
+        "NWL-1 Gen-1 (Zero-Sync Eager)": 336.4,
+        "NWL-1 Gen-2 (torch.compile)": 325.2
+      },
+      "sparse_moe_large_14_4m_ms_per_step": {
+        "AdamW": 137.5,
+        "NorMuon (PolarExp)": 280.1,
+        "NWL-1 Gen-1 (Zero-Sync Eager)": 581.6,
+        "NWL-1 Gen-2 (torch.compile)": 606.2
+      },
+      "qwen25_3b_qlora_29_9m_ms_per_step": {
+        "AdamW (lr=2e-4)": 843.7,
+        "NorMuon (PolarExp, LoRA-safe)": 1655.7,
+        "v3 NeuralOpt-Pure (1512 syncs)": 2300.8,
+        "v3 NeuralOpt-Muon (1512 syncs)": 3283.5,
+        "NWL-1 Gen-2 (0.2x, Zero-Sync + compile)": 2512.7
+      },
+      "bottleneck_diagnosis_for_next_opt": "torch.compile hit config.recompile_limit (8) due to 0/1 specialization on per-tensor shapes across 180-252 heterogeneous tensors (MoE experts / LoRA adapters), falling back to eager. Next step: single contiguous flat parameter buffer + custom @triton.jit kernel (1 launch per step)."
+    }
   }
 }

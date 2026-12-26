@@ -127,7 +127,7 @@ def run_trial(label, method, base_model, lora_cfg, tr_toks, val_toks, device, ed
             live.step(loss_val, use_amp=True)
             if method == "nwl1_leap" and st >= 8 and (st % 8 == 0):
                 leap_att += 1
-                res = live.leap_of_faith_binary_search(probe_fn, alphas=(1.0, 0.5, 0.25), min_conf=0.10)
+                res = live.leap_of_faith_binary_search(probe_fn, alphas=(1.0, 0.5, 0.25, 0.125), min_conf=0.10)
                 if res["accepted"]:
                     leap_acc += 1
         sync()

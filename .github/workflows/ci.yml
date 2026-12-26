@@ -21,5 +21,7 @@ jobs:
           pip install numpy matplotlib
       - name: Run unit tests
         run: python -m unittest tests/test_v3_sanity.py tests/test_nwl1_sanity.py -v
-      - name: Run zero-shot quickstart example
-        run: python examples/quickstart_zeroshot.py
+      - name: Run zero-shot quickstart examples
+        run: |
+          python examples/quickstart_zeroshot.py
+          python examples/quickstart_nwl1.py

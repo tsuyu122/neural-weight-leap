@@ -1,13 +1,60 @@
-# Neural Weight Leap
+# Neural Weight Leap (`v1 → v3` + **`NWL-1`**)
 
-A small neural network (about 25,000 parameters) that writes the weight updates of a much larger
-network, in place of an optimizer such as AdamW.
+Compact learned optimizer modulators (**`25K`** parameters in v3; **`102,276`** parameters / `411 KB`
+in **`NWL-1`**) that combine a global/per-tensor controller with a FiLM-modulated Micro-MLP to
+modulate and refine `Adam`, `Muon`, and `Polar-Express NorMuon` updates across unseen architectures
+and scales — without per-architecture tensor IDs.
 
-It is trained only on three small models (171K to 804K parameters) and then used, frozen, on larger
-models it has never seen (1.0M to 13.5M parameters). This repository holds the code, the trained
-checkpoints, the results and the [technical report](PAPER_REPORT.md) of that experiment.
+Each editor is trained **only on tiny proxy models (`171K` to `1.3M` parameters)** and then applied
+**frozen, zero-shot** to much larger unseen models: Dense (`YOCO-Medium 13.5M`), Sparse MoE
+(`SparseMoE-Large 14.4M`, 8 experts Top-2), Vision (`ResNetTiny 4.0M`), MSE (`WideConvAE 1.0M`),
+and 4-bit QLoRA fine-tuning of **`Qwen/Qwen2.5-3B` (`3.09B` base, `29.9M` LoRA params)**.
+This repository holds all code, frozen checkpoints, unified raw results, and the
+[technical report](PAPER_REPORT.md).
 
-## Results
+## Latest: `NWL-1` (`102,276` params, `411 KB`)
+
+`NWL-1` upgrades the v3 design with:
+- **Level 1 (`GlobalGRU`, `32d`):** `O(1)` recurrent state over scale-invariant loss/PPL/SNR and leap history.
+- **Level 2 (Fermion-inspired `Cross-Layer Tensor Attention` + `TensorGRU`, `80d`):** runs **once batched** across all layers (`< 0.3 ms`), coordinating cross-layer scales and reading `grad_zero_frac` (auto-detects Sparse MoE experts) and `is_low_rank` / `log_aspect_clamped` (auto-detects LoRA adapters & routers).
+- **Level 3 (`ParamMicroMLP`, `h=12`, FiLM + `Polar-Express NorMuon`):** minimax optimal 5-step polar orthogonalization + neuron-wise adaptive normalization + safe aspect clamping (`1.0` for thin low-rank matrices, `≤ 2.0` otherwise).
+- **6-Architecture Proxy Training Soup (`171K–600K`):** `DenseGQA`, `HybridO1MoD` (Gated-Conv1D + MLA + MoD), `SparseMoE`, `LoRA-LM (rank=16)`, `CompactCNN`, and `ConvAE-MSE`.
+
+### Zero-Shot Multi-Architecture Results (`NWL-1`, 2 seeds, Tesla T4)
+
+| Unseen Target Model | Steps | `AdamW` | `NorMuon (PolarExp)` | **`NWL-1 (102K)`** | Key Outcome |
+|---|---:|---:|---:|---:|---|
+| `YOCO-Medium 13.5M` (Dense LM, val loss / ppl) | 120 | `2.433` (`11.39`) | `2.068` (`7.91`) | **`1.954` (`7.06`)** | **Beats both AdamW (-4.33 ppl) & NorMuon (-0.85 ppl)** |
+| `SparseMoE-Large 14.4M` (8 exp Top-2, loss / ppl) | 100 | `2.496` (`12.14`) | `2.311` (`10.08`) | **`2.179` (`8.84`)** | **Beats both AdamW (-3.30 ppl) & NorMuon (-1.24 ppl)** |
+| `ResNetTiny 4.0M` (CIFAR-10, loss / acc) | 120 | `1.991` (`23.69%`) | **`1.323` (`51.95%`)** | `1.432` (`47.42%`) | **2.0× higher accuracy than AdamW** |
+| `WideConvAE 1.0M` (CIFAR-10 RGB denoising, MSE) | 120 | `0.2110` | **`0.0533`** | `0.0739` | **2.85× lower MSE than AdamW** |
+
+![NWL-1 Zero-Shot Multi-Architecture Benchmarks](results/v4_nwl1/fig_nwl1_zeroshot_suite.png)
+
+### Zero-Shot `Qwen2.5-3B` 4-bit QLoRA (`29.93M` LoRA params, unseen *Alice in Wonderland*, 50 steps)
+
+| Method | Time (`ms/step`) | Val Loss (`start → end`) | Val Perplexity (`start → end`) | Notes |
+|---|---:|---:|---:|---|
+| **`NorMuon (PolarExp, LoRA-safe)`** | `82.8 s` (`1656 ms`) | **`2.624 → 1.932`** | **`13.80 → 6.90`** | **Safe aspect fix eliminates v3 Muon divergence and beats AdamW!** |
+| `AdamW (lr=2e-4, standard)` | `42.2 s` (`844 ms`) | `2.624 → 1.952` | `13.80 → 7.04` | Fastest wall-clock baseline |
+| `AdamW (lr=1e-3)` | `43.3 s` (`867 ms`) | `2.624 → 1.955` | `13.80 → 7.06` | — |
+| **`NWL-1 (102K, 0.2×)`** | `125.6 s` (`2513 ms`) | **`2.624 → 1.955`** | **`13.80 → 7.06`** | Matches `AdamW` zero-shot (`30,200×` base scale transfer) |
+| `NWL-1 (102K, raw 1.0×)` | `136.6 s` (`2732 ms`) | `2.624 → 7.373` *(diverged)* | `13.80 → 1592.8` | Pretraining spectral `lr_2d ≈ 0.018` overshoots LoRA without `0.2×` scale |
+| `NWL-1 + BinSearch Leap (raw)` | `137.2 s` (`2745 ms`) | `2.624 → 8.833` *(diverged)* | `13.80 → 6853.5` | Same `1.0×` scale overshoot (`0/6` leaps accepted) |
+
+![NWL-1 Zero-Shot Qwen2.5-3B QLoRA](results/v4_nwl1/fig_nwl1_qwen3b_qlora.png)
+
+### Runtime Speed Progression (Tesla T4)
+
+Exact `ms/step` progression logged in [`results/v4_nwl1/speed_progression.json`](results/v4_nwl1/speed_progression.json) to guide future kernel fusion work:
+
+![Runtime Speed Progression](results/v4_nwl1/fig_speed_progression.png)
+
+*(Bottleneck diagnosis: `torch.compile` hit `config.recompile_limit (8)` due to 0/1 shape specialization across 180–252 heterogeneous MoE/LoRA tensors, falling back to eager. Next optimization target: a single contiguous flat parameter buffer + custom `@triton.jit` kernel.)*
+
+---
+
+## v3 Results (`25K`-param `NeuralOpt` & `Meta-Leap`)
 
 Best validation loss reached, as mean ± standard deviation over 3 seeds, on a Tesla T4. Every method
 gets the same training time.
@@ -65,7 +112,8 @@ All results from the three iterations of this project are unified under [`result
 |---|---|---|---|
 | **v1** | [`results/v1_trajectory_editor/`](results/v1_trajectory_editor/) | Single-step weight editor (`213K` params) on `CompactCNN` (`207K`), cold/mid/half-trajectory tests, `loss/ppl` ablation, 90% gradient-free coasting | Adding `loss/ppl` cut open-loop drift by **3.5×**; 90% gradient-free coasting beat `Real-Only` and `ConstMom` on unseen seed `999` (`+1.29%` acc) |
 | **v2** | [`results/v2_imitation_leap/`](results/v2_imitation_leap/) | Hierarchical `25K`-param editor (`0` hardcoded tensor IDs) trained by delta imitation only (`K=8` leaps), scaled to `1.5M–13.5M` with Muon & YOCO | Confirmed `<2%` editor overhead at `13.5M`, but imitation-only leaps overshot steep valleys (`0–8%` acceptance) |
-| **v3** | [`results/v3_scientific_proof/`](results/v3_scientific_proof/) | Direct `val_loss` meta-training (`functional_call`) for `NeuralOpt-Pure`, `NeuralOpt-Muon`, and `Meta-Leap`, 3 seeds + `207K → 44.9M → 7B` scaling curve | `Meta-Leap` acceptance jumped to **50–100%**; `NeuralOpt-Pure` beat `AdamW` in wall-clock time on `ResNetTiny 4.0M` and `YOCO-Medium 13.5M` |
+| **v3** | [`results/v3_scientific_proof/`](results/v3_scientific_proof/) | Direct `val_loss` meta-training (`functional_call`) for `NeuralOpt-Pure`, `NeuralOpt-Muon`, and `Meta-Leap`, 3 seeds + `207K → 44.9M` scaling measurements | `Meta-Leap` acceptance jumped to **50–100%**; `NeuralOpt-Pure` beat `AdamW` in wall-clock time on `ResNetTiny 4.0M` and `YOCO-Medium 13.5M` |
+| **v4 (`NWL-1`)** | [`results/v4_nwl1/`](results/v4_nwl1/) | `NWL-1` (`102,276` params): Global GRU + Cross-Layer Tensor Attention + `Polar-Express NorMuon` + 6-arch soup (Dense, Hybrid O(1)+MLA+MoD, Sparse MoE, LoRA, Vision, MSE) + Binary-Search Leap | Beat **both** `AdamW` and `NorMuon` zero-shot on `YOCO-Medium 13.5M` (`ppl 7.06`) and `SparseMoE-Large 14.4M` (`ppl 8.84`); `NorMuon (LoRA-safe)` beat `AdamW` on `Qwen2.5-3B` QLoRA (`ppl 6.90`) |
 
 ## How it works
 
@@ -98,14 +146,25 @@ There are two ways of using it:
 | FiLM | A way for one network to steer another by scaling and shifting its activations. |
 | Accepted jump | A Meta-Leap jump that lowered the loss and was kept. |
 
-## Limitations
+## Limitations & Methodological Notes
 
-- NeuralOpt-Muon does not beat Muon+AdamW in training time. It runs a Python loop over the tensors,
-  which is slow.
-- The runs last 16 to 26 seconds. Longer training, with warmup and a learning-rate schedule, was not
-  tested.
-- The largest model trained is 13.5M parameters. Speed was measured up to 44.9M, and the figures for
-  larger sizes in the report are extrapolations.
+- **Residual modulator, not from-scratch update rule:** `NeuralOpt-Pure`, `NeuralOpt-Muon`, and
+  `NWL-1` modulate `Adam`, `Muon`, or `Polar-Express NorMuon` base directions with a learned
+  per-tensor step/decay controller and a `0.25×` residual Micro-MLP correction.
+- **Wall-clock speed:** Although `NWL-1` beats `AdamW` and `NorMuon` in sample efficiency
+  (per-step loss/PPL on `YOCO-Medium 13.5M` and `SparseMoE-Large 14.4M`), it is still `2–3×` slower
+  per step than `NorMuon`/`AdamW` in wall-clock time because `torch.compile` hit its 8-recompile
+  limit across heterogeneous tensor shapes. A true flat-buffer `@triton.jit` kernel is needed for
+  wall-clock wins.
+- **Short horizons & unscheduled baselines:** Most runs are 50–120 steps (or 16–26 s in v3). Longer
+  training (1,000+ steps) against tuned `AdamW`/`NorMuon` with warmup and cosine LR schedules
+  remains future work.
+- **Binary-Search Leap-of-Faith:** When `NWL-1` already operates near the edge of stability, simple
+  velocity extrapolation had low acceptance (`0%` on `YOCO-Medium`, `9.1%` at `alpha=0.125` on
+  `SparseMoE-Large`), though reversible rollback prevented divergence.
+- **v3 scaling extrapolation & Stage B:** The v3 `7B` projection mixed different architectures and
+  batch sizes (`R² = 0.75` for `fwd+bwd`) and should be treated as a rough trend only. v3 Stage B
+  also used fixed curvature placeholders and shared probe batches (both fixed in `NWL-1`).
 - Everything was measured on a single Tesla T4.
 
 ## Running it
@@ -114,24 +173,35 @@ Python 3 with PyTorch 2, torchvision, NumPy and Matplotlib:
 
 ```bash
 pip install -r requirements.txt
+# Optional for Qwen2.5-3B 4-bit QLoRA scripts:
+pip install -r requirements-qlora.txt
 ```
 
-Run the tests and the zero-shot quickstart example (both work on a CPU):
+Run all 12 unit tests and the zero-shot quickstart examples (all work on a CPU):
 
 ```bash
-python -m unittest tests/test_v3_sanity.py -v
+python -m unittest tests/test_v3_sanity.py tests/test_nwl1_sanity.py -v
+python examples/quickstart_nwl1.py
 python examples/quickstart_zeroshot.py
 ```
 
-Run the full experiment, preferably on a GPU. FashionMNIST, CIFAR-10 and TinyShakespeare are
-downloaded automatically:
+Train `NWL-1` and run the zero-shot multi-architecture benchmark suite:
+
+```bash
+python run_nwl1.py
+```
+
+Run the `Qwen/Qwen2.5-3B` 4-bit QLoRA zero-shot benchmark (GPU required):
+
+```bash
+python scripts/run_nwl1_qlora_zeroshot.py
+```
+
+Run the legacy v3 experiment:
 
 ```bash
 python run_v3.py --data-dir ./data --out-dir ./out --ckpt-dir ./out/checkpoints --seeds 101,202,303
 ```
-
-This trains the small networks again and writes to `out/`, so the published results and checkpoints
-stay as they are.
 
 ## Files
 

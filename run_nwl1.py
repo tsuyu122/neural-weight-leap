@@ -196,7 +196,7 @@ def run_single_eval(
     init_v = vfn(model)
     curve = [{"step": 0, "wall_sec": 0.0, **init_v}]
     wall = 0.0
-    leap_stats = {"attempts": 0, "accepted": 0, "alpha_sum": 0.0, "probes": 0, "alpha_hist": {"1.0": 0, "0.5": 0, "0.25": 0, "0.0": 0}}
+    leap_stats = {"attempts": 0, "accepted": 0, "alpha_sum": 0.0, "probes": 0, "alpha_hist": {"1.0": 0, "0.5": 0, "0.25": 0, "0.125": 0, "0.0": 0}}
     conf_samples = []
 
     for step in range(1, num_steps + 1):
@@ -217,7 +217,7 @@ def run_single_eval(
             conf_samples.append(info["mean_conf"])
             if method == "nwl1_leap" and step >= 10 and (step % leap_every == 0):
                 leap_stats["attempts"] += 1
-                res = live.leap_of_faith_binary_search(pfn, alphas=(1.0, 0.5, 0.25), min_conf=0.10)
+                res = live.leap_of_faith_binary_search(pfn, alphas=(1.0, 0.5, 0.25, 0.125), min_conf=0.10)
                 leap_stats["probes"] += res["probes"]
                 a_key = str(res["alpha"]) if str(res["alpha"]) in leap_stats["alpha_hist"] else "0.0"
                 leap_stats["alpha_hist"][a_key] += 1

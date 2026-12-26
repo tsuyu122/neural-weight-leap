@@ -243,7 +243,7 @@ class NWL1Editor(nn.Module):
             "g_wd": torch.sigmoid(raw[:, 2 * H + 1] - 4.0) * 0.01,
             "step_mult": torch.exp(raw[:, 2 * H + 2].clamp(-2.0, 2.0)),
             "leap_conf": torch.sigmoid(raw[:, 2 * H + 3]),                 # (0, 1)
-            "leap_scale": 1.0 + 9.0 * torch.sigmoid(raw[:, 2 * H + 4]),    # (1, 10)
+            "leap_scale": 0.5 + 5.5 * torch.sigmoid(raw[:, 2 * H + 4]),    # (0.5, 6.0)
         }
         return ctrl, new_hg, new_ht
 
@@ -268,6 +268,53 @@ class NWL1Editor(nn.Module):
         return step - g_wd * base_lr * w_flat
 
 
+def _fused_param_micro_update(
+    g_flat: torch.Tensor,
+    m1_f: torch.Tensor,
+    m2_f: torch.Tensor,
+    rms_f: torch.Tensor,
+    w_flat: torch.Tensor,
+    u_feat: torch.Tensor,
+    base_dir: torch.Tensor,
+    adam_dir: torch.Tensor,
+    inv_g: torch.Tensor,
+    w_rms: torch.Tensor,
+    fc1_w: torch.Tensor,
+    fc1_b: torch.Tensor,
+    fc2_w: torch.Tensor,
+    fc2_b: torch.Tensor,
+    out_w: torch.Tensor,
+    out_b: torch.Tensor,
+    gamma: torch.Tensor,
+    beta: torch.Tensor,
+    g_base: torch.Tensor,
+    g_wd: torch.Tensor,
+    step_mult: torch.Tensor,
+    base_lr: torch.Tensor,
+    shape_scale: float,
+) -> torch.Tensor:
+    """
+    Single compilable kernel (Inductor/Triton fused on CUDA) combining:
+    normalized feature construction + FiLM Micro-MLP (h=12) + update + weight decay.
+    """
+    g_s = g_flat * inv_g
+    pfeat = torch.stack([
+        torch.asinh(g_s),
+        torch.asinh(m1_f * inv_g),
+        torch.asinh(m2_f * inv_g),
+        (torch.log10(rms_f * inv_g + 1e-4) / 3.0).clamp(-2.0, 2.0),
+        adam_dir,
+        (w_flat / (w_rms + 1e-6)).clamp(-5.0, 5.0),
+        torch.tanh(g_s * 5.0),
+        u_feat,
+    ], dim=-1)
+    h = F.silu(F.linear(pfeat, fc1_w, fc1_b) * gamma + beta)
+    h = F.silu(F.linear(h, fc2_w, fc2_b) + h)
+    corr = F.linear(h, out_w, out_b).squeeze(-1)
+    step = -base_lr * shape_scale * step_mult * (g_base * base_dir + 0.25 * corr)
+    return torch.nan_to_num(step - g_wd * base_lr * w_flat, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 # ==============================================================================
 # Zero-Sync Fast Live Runner + Binary-Search Leap-of-Faith!
 # ==============================================================================
@@ -277,6 +324,7 @@ class FastLiveNWL1Optimizer:
     Zero-sync drop-in optimizer wrapper for NWL-1-110K.
       - ZERO `.item()` calls inside the per-tensor loop (fixes v3's 1,512 sync bottleneck!).
       - Single batched Cross-Layer Attention + GRU controller pass.
+      - Optional Inductor/Triton kernel fusion (`use_compile=True` on CUDA) for Micro-MLP.
       - Supports optional reversible in-place Binary-Search Leap-of-Faith (zero extra VRAM copy!).
     """
     def __init__(
@@ -288,6 +336,7 @@ class FastLiveNWL1Optimizer:
         b2: float = 0.99,
         ns_steps: int = 5,
         lr_mult: float = 1.0,
+        use_compile: bool = True,
     ):
         self.model = model
         self.editor = editor
@@ -296,6 +345,12 @@ class FastLiveNWL1Optimizer:
         self.b2 = b2
         self.ns_steps = ns_steps
         self.lr_mult = lr_mult
+        self._micro_fn = _fused_param_micro_update
+        if use_compile and device.type == "cuda" and hasattr(torch, "compile"):
+            try:
+                self._micro_fn = torch.compile(_fused_param_micro_update, dynamic=True)
+            except Exception:
+                self._micro_fn = _fused_param_micro_update
 
         self.meta = extract_tensor_meta_v4(model)
         self.params = [p for p in model.parameters() if p.requires_grad]
@@ -417,7 +472,14 @@ class FastLiveNWL1Optimizer:
         self.last_leap_conf = ctrl["leap_conf"].detach()
         self.last_leap_scale = ctrl["leap_scale"].detach()
 
-        # Pass 2: Apply Micro-MLP updates in FP16/BF16 (ZERO .item() calls!)
+        # Pre-extract Micro-MLP weights & base LRs once per step
+        fc1_w, fc1_b = self.editor.micro_fc1.weight, self.editor.micro_fc1.bias
+        fc2_w, fc2_b = self.editor.micro_fc2.weight, self.editor.micro_fc2.bias
+        out_w, out_b = self.editor.micro_out.weight, self.editor.micro_out.bias
+        lr_2d = torch.exp(self.editor.log_lr_2d)
+        lr_1d = torch.exp(self.editor.log_lr_1d)
+
+        # Pass 2: Apply Fused Micro-MLP updates in FP16/BF16 (ZERO .item() calls!)
         for tid, (m, p, st, prep) in enumerate(zip(self.meta, self.params, self.states, prepared)):
             if prep is None:
                 continue
@@ -434,34 +496,24 @@ class FastLiveNWL1Optimizer:
                 u_rms = torch.sqrt((u_flat * u_flat).mean() + 1e-16)
                 u_feat = (u_flat / torch.clamp_min(u_rms, 1e-6)).clamp(-5.0, 5.0)
                 base_dir = u_flat
-                shape_scale = m["aspect_scale"]
+                shape_scale = m["aspect_scale"] * self.lr_mult
+                base_lr = lr_2d
             else:
                 u_feat = adam_dir
                 base_dir = adam_dir
-                shape_scale = 1.0
-
-            param_feat = torch.stack([
-                torch.asinh(g_flat * inv_g),
-                torch.asinh(m1_f * inv_g),
-                torch.asinh(m2_f * inv_g),
-                (torch.log10(rms_f * inv_g + 1e-4) / 3.0).clamp(-2.0, 2.0),
-                adam_dir,
-                (w_flat / (w_rms + 1e-6)).clamp(-5.0, 5.0),
-                torch.tanh(g_flat * inv_g * 5.0),
-                u_feat,
-            ], dim=-1)
+                shape_scale = self.lr_mult
+                base_lr = lr_1d
 
             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_on):
-                dw_flat = self.editor.apply_micro_mlp(
-                    param_feat,
+                dw_flat = self._micro_fn(
+                    g_flat, m1_f, m2_f, rms_f, w_flat, u_feat, base_dir, adam_dir,
+                    inv_g, w_rms,
+                    fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
                     ctrl["gamma"][tid], ctrl["beta"][tid],
                     ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
-                    is_matrix_2d=use_spectral,
-                    base_dir=base_dir,
-                    w_flat=w_flat,
-                    shape_scale=shape_scale * self.lr_mult,
+                    base_lr, shape_scale,
                 )
-            dw_flat = torch.nan_to_num(dw_flat.float(), nan=0.0, posinf=0.0, neginf=0.0)
+            dw_flat = dw_flat.float()
             p.add_(dw_flat.view_as(p).to(p.dtype))
 
             # Track trajectory curvature strictly on GPU tensors
@@ -487,8 +539,8 @@ class FastLiveNWL1Optimizer:
     def leap_of_faith_binary_search(
         self,
         probe_fn: Callable[[nn.Module], float],
-        alphas: Tuple[float, ...] = (1.0, 0.5, 0.25),
-        min_conf: float = 0.15,
+        alphas: Tuple[float, ...] = (1.0, 0.5, 0.25, 0.125),
+        min_conf: float = 0.10,
     ) -> dict:
         """
         Reversible in-place Binary-Search Leap-of-Faith (ZERO extra full-model VRAM copy!):
@@ -573,7 +625,10 @@ def _build_differentiable_step_stats(
     t_step: int,
     device: torch.device,
     ns_steps: int = 5,
+    prev_prev_dw_list: Optional[List[Optional[torch.Tensor]]] = None,
 ):
+    if prev_prev_dw_list is None:
+        prev_prev_dw_list = [None] * len(params)
     b1, b2 = 0.9, 0.99
     bc1 = 1.0 - b1 ** t_step
     bc2 = 1.0 - 0.95 ** t_step
@@ -581,8 +636,8 @@ def _build_differentiable_step_stats(
     dyn_rows = []
     prepared = []
     new_m1, new_m2, new_v, new_rv = [], [], [], []
-    for m, p, g, m1, m2, v, rv, pdw, dema in zip(
-        meta, params, grads, m1_list, m2_list, v_list, rv_list, prev_dw_list, dw_ema_list
+    for m, p, g, m1, m2, v, rv, pdw, ppdw, dema in zip(
+        meta, params, grads, m1_list, m2_list, v_list, rv_list, prev_dw_list, prev_prev_dw_list, dw_ema_list
     ):
         if g is None:
             g = torch.zeros_like(p)
@@ -610,17 +665,22 @@ def _build_differentiable_step_stats(
 
         if pdw is not None:
             pdw_rms = torch.sqrt((pdw * pdw).mean() + 1e-16)
-            cos_p = F.cosine_similarity(pdw.unsqueeze(0), dema.unsqueeze(0), dim=1, eps=1e-12).squeeze(0)
+            cos_e = F.cosine_similarity(pdw.unsqueeze(0), dema.unsqueeze(0), dim=1, eps=1e-12).squeeze(0)
+            if ppdw is not None:
+                cos_p = F.cosine_similarity(pdw.unsqueeze(0), ppdw.unsqueeze(0), dim=1, eps=1e-12).squeeze(0)
+            else:
+                cos_p = cos_e
         else:
             pdw_rms = torch.zeros((), device=device)
             cos_p = torch.zeros((), device=device)
+            cos_e = torch.zeros((), device=device)
 
         dyn_rows.append(torch.stack([
             torch.clamp(torch.log10(w_rms + 1e-8) / 3.0, -3.0, 2.0),
             torch.clamp(torch.log10(g_rms + 1e-8) / 4.0, -3.0, 2.0),
             torch.clamp(torch.log10(pdw_rms / (w_rms + 1e-8) + 1e-8) / 4.0, -3.0, 2.0),
             cos_p,
-            cos_p,
+            cos_e,
             torch.clamp(torch.log1p(g_max * inv_g) / 3.0, 0.0, 3.0),
             gz,
             snr,
@@ -718,6 +778,7 @@ def train_nwl1_3stage(
             "v": [torch.zeros_like(p, dtype=torch.float32) for p in params],
             "rv": [None for _ in params],
             "pdw": [None for _ in params],
+            "ppdw": [None for _ in params],
             "dema": [None for _ in params],
             "hg": None, "ht": None, "step": 0,
         })
@@ -737,6 +798,7 @@ def train_nwl1_3stage(
             slot["meta"], slot["params"], grads,
             slot["m1"], slot["m2"], slot["v"], slot["rv"],
             slot["pdw"], slot["dema"], slot["step"], device,
+            prev_prev_dw_list=slot["ppdw"],
         )
         g_w_norm = math.sqrt(sum(float((p.detach().float() ** 2).sum().item()) for p in slot["params"]) + 1e-16)
         g_dw_norm = math.sqrt(sum(float((d ** 2).sum().item()) for d in slot["pdw"] if d is not None) + 1e-16)
@@ -773,6 +835,7 @@ def train_nwl1_3stage(
             for i, (p, tgt) in enumerate(zip(slot["params"], targets)):
                 p.add_(tgt.view_as(p).to(p.dtype))
                 slot["dema"][i] = tgt.clone() if slot["dema"][i] is None else (0.85 * slot["dema"][i] + 0.15 * tgt)
+                slot["ppdw"][i] = slot["pdw"][i]
                 slot["pdw"][i] = tgt
         slot["m1"], slot["m2"], slot["v"], slot["rv"] = nm1, nm2, nv, nrv
         slot["hg"], slot["ht"] = nhg.detach(), nht.detach()
@@ -813,6 +876,7 @@ def train_nwl1_3stage(
         v = [torch.zeros_like(params_dict[n], dtype=torch.float32) for n in trainable_names]
         rv = [None for _ in trainable_names]
         pdw = [None for _ in trainable_names]
+        ppdw = [None for _ in trainable_names]
         dema = [None for _ in trainable_names]
         tracker = GlobalLossTrackerV4(leap_k=unroll_steps)
         hg, ht = None, None
@@ -836,7 +900,8 @@ def train_nwl1_3stage(
             grads = torch.autograd.grad(l_k, [params_dict[n] for n in trainable_names], create_graph=False, allow_unused=True)
             plist = [params_dict[n] for n in trainable_names]
             dyn, prepared, m1, m2, v, rv = _build_differentiable_step_stats(
-                meta, plist, grads, m1, m2, v, rv, pdw, dema, warmup + k, device
+                meta, plist, grads, m1, m2, v, rv, pdw, dema, warmup + k, device,
+                prev_prev_dw_list=ppdw,
             )
             g_w_norm = math.sqrt(sum(float((p.detach().float() ** 2).sum().item()) for p in plist) + 1e-16)
             g_dw_norm = math.sqrt(sum(float((d ** 2).sum().item()) for d in pdw if d is not None) + 1e-16)
@@ -858,6 +923,7 @@ def train_nwl1_3stage(
                 new_pdw.append(dw_det)
                 new_dema.append(dw_det.clone() if dema[tid] is None else (0.85 * dema[tid] + 0.15 * dw_det))
             params_dict = new_dict
+            ppdw = pdw
             pdw, dema = new_pdw, new_dema
 
         # Final validation meta-loss on held-out split (exact gradient through all K steps!)
