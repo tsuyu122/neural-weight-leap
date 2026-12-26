@@ -4,13 +4,15 @@
     "AdamW": 88.1,
     "NorMuon (PolarExp)": 148.7,
     "NWL-1 Gen-1 (Zero-Sync Eager)": 336.4,
-    "NWL-1 Gen-2 (torch.compile)": 325.2
+    "NWL-1 Gen-2 (torch.compile)": 325.2,
+    "NWL-1.1 (Zero-Recompile)": 268.1
   },
   "sparse_moe_large_14_4m_ms_per_step": {
     "AdamW": 137.5,
     "NorMuon (PolarExp)": 280.1,
     "NWL-1 Gen-1 (Zero-Sync Eager)": 581.6,
-    "NWL-1 Gen-2 (torch.compile)": 606.2
+    "NWL-1 Gen-2 (torch.compile)": 606.2,
+    "NWL-1.1 (Zero-Recompile)": 556.9
   },
   "qwen25_3b_qlora_29_9m_ms_per_step": {
     "AdamW (lr=2e-4)": 843.7,
@@ -19,5 +21,30 @@
     "v3 NeuralOpt-Muon (1512 syncs)": 3283.5,
     "NWL-1 Gen-2 (0.2x, Zero-Sync + compile)": 2512.7
   },
-  "bottleneck_diagnosis_for_next_opt": "torch.compile hit config.recompile_limit (8) due to 0/1 specialization on per-tensor shapes across 180-252 heterogeneous tensors (MoE experts / LoRA adapters), falling back to eager. Next step: single contiguous flat parameter buffer + custom @triton.jit kernel (1 launch per step)."
+  "bottleneck_diagnosis_for_next_opt": "0-D GPU tensor shape_scales_t + cache_size_limit=64 eliminated Dynamo's 8-recompile fallback and cut YOCO-Medium time from 336.4 ms -> 268.1 ms (-20.3%). Next target: single contiguous flat parameter buffer + custom @triton.jit kernel (1 launch per step across all 180-252 tensors).",
+  "nwl1_1_curved_leap_acceptance": {
+    "YOCO-Medium-13.5M": {
+      "accept_rate_pct": 85.7,
+      "mean_alpha": 0.75,
+      "hist": {
+        "1.0": 7,
+        "0.5": 3,
+        "0.25": 2,
+        "0.0": 2
+      }
+    },
+    "SparseMoE-Large-14.4M": {
+      "accept_rate_pct": 90.9,
+      "mean_alpha": 0.75,
+      "hist": {
+        "1.0": 5,
+        "0.5": 5,
+        "0.0": 1
+      }
+    },
+    "Qwen2.5-3B-QLoRA-raw": {
+      "accepted": 5,
+      "attempts": 6
+    }
+  }
 }

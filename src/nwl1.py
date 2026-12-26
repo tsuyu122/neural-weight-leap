@@ -186,14 +186,15 @@ class NWL1Editor(nn.Module):
             nn.Linear(h_mlp, d_tensor),
         )
         self.out_ln = nn.LayerNorm(d_tensor)
-        # FiLM (gamma, beta) + (g_base, g_wd, log_step_mult, leap_conf_logit, leap_scale_logit)
-        self.ctrl_head = nn.Linear(d_tensor, 2 * h_micro + 5)
+        # FiLM (gamma, beta) + (g_base, g_wd, log_step_mult, leap_gate_logit, leap_scale_logit, leap_accel_logit)
+        self.ctrl_head = nn.Linear(d_tensor, 2 * h_micro + 6)
         nn.init.normal_(self.ctrl_head.weight, std=0.01)
         nn.init.zeros_(self.ctrl_head.bias)
-        # Mild conservative initialization for leap confidence & scale
+        # Positive mild init so sparse ReLU(tanh(z)) gate starts open and learns to zero oscillatory layers
         with torch.no_grad():
-            self.ctrl_head.bias[2 * h_micro + 3] = -0.8   # sigmoid(-0.8) ≈ 0.31
-            self.ctrl_head.bias[2 * h_micro + 4] = -0.5   # 1 + 9*sigmoid(-0.5) ≈ 4.4
+            self.ctrl_head.bias[2 * h_micro + 3] = 0.35   # relu(tanh(0.35)) ≈ 0.34
+            self.ctrl_head.bias[2 * h_micro + 4] = -0.4   # 0.5 + 7.5*sigmoid(-0.4) ≈ 3.5
+            self.ctrl_head.bias[2 * h_micro + 5] = 0.0    # accel mix starts neutral
 
         # Level 3: Lightweight FiLM ParamMicroMLP (h=12)
         self.micro_fc1 = nn.Linear(N_PARAM_F_V4, h_micro)
@@ -241,9 +242,11 @@ class NWL1Editor(nn.Module):
             "beta": 0.5 * torch.tanh(raw[:, H:2 * H]),
             "g_base": F.softplus(raw[:, 2 * H] + 0.5),
             "g_wd": torch.sigmoid(raw[:, 2 * H + 1] - 4.0) * 0.01,
-            "step_mult": torch.exp(raw[:, 2 * H + 2].clamp(-2.0, 2.0)),
-            "leap_conf": torch.sigmoid(raw[:, 2 * H + 3]),                 # (0, 1)
-            "leap_scale": 0.5 + 5.5 * torch.sigmoid(raw[:, 2 * H + 4]),    # (0.5, 6.0)
+            "step_mult": torch.exp(raw[:, 2 * H + 2].clamp(-2.5, 2.0)),
+            # Learned sparse gate: exact 0.0 for oscillatory layers, (0, 1) for smooth layers!
+            "leap_conf": F.relu(torch.tanh(raw[:, 2 * H + 3])),
+            "leap_scale": 0.5 + 7.5 * torch.sigmoid(raw[:, 2 * H + 4]),     # (0.5, 8.0)
+            "leap_accel": 0.5 * torch.tanh(raw[:, 2 * H + 5]),              # (-0.5, +0.5)
         }
         return ctrl, new_hg, new_ht
 
@@ -291,7 +294,7 @@ def _fused_param_micro_update(
     g_wd: torch.Tensor,
     step_mult: torch.Tensor,
     base_lr: torch.Tensor,
-    shape_scale: float,
+    shape_scale: torch.Tensor,
 ) -> torch.Tensor:
     """
     Single compilable kernel (Inductor/Triton fused on CUDA) combining:
@@ -348,6 +351,8 @@ class FastLiveNWL1Optimizer:
         self._micro_fn = _fused_param_micro_update
         if use_compile and device.type == "cuda" and hasattr(torch, "compile"):
             try:
+                import torch._dynamo as _dynamo
+                _dynamo.config.cache_size_limit = 64
                 self._micro_fn = torch.compile(_fused_param_micro_update, dynamic=True)
             except Exception:
                 self._micro_fn = _fused_param_micro_update
@@ -359,9 +364,17 @@ class FastLiveNWL1Optimizer:
         self.h_tensors: Optional[torch.Tensor] = None
         self.last_leap_conf: Optional[torch.Tensor] = None
         self.last_leap_scale: Optional[torch.Tensor] = None
+        self.last_leap_accel: Optional[torch.Tensor] = None
         self.last_dyn_rows: Optional[torch.Tensor] = None
         self.last_g_norms: Tuple[float, float] = (1.0, 0.0)
         self.global_step = 0
+
+        # Pre-allocate per-tensor shape scales on GPU (0-D tensor slices prevent Dynamo recompiles!)
+        self.shape_scales_t = torch.tensor(
+            [(m["aspect_scale"] if m["is_muon_eligible"] else 1.0) * lr_mult for m in self.meta],
+            dtype=torch.float32,
+            device=device,
+        )
 
         # Pre-compute static metadata tensor once on GPU
         static_rows = []
@@ -387,6 +400,8 @@ class FastLiveNWL1Optimizer:
                 "row_v": None,
                 "prev_dw": None,
                 "dw_ema": None,
+                "v_slow": None,
+                "accel": None,
                 "cos_prev": torch.zeros((), dtype=torch.float32, device=device),
                 "cos_ema": torch.zeros((), dtype=torch.float32, device=device),
                 "prev_dw_rms": torch.zeros((), dtype=torch.float32, device=device),
@@ -471,6 +486,7 @@ class FastLiveNWL1Optimizer:
         )
         self.last_leap_conf = ctrl["leap_conf"].detach()
         self.last_leap_scale = ctrl["leap_scale"].detach()
+        self.last_leap_accel = ctrl["leap_accel"].detach()
 
         # Pre-extract Micro-MLP weights & base LRs once per step
         fc1_w, fc1_b = self.editor.micro_fc1.weight, self.editor.micro_fc1.bias
@@ -496,12 +512,10 @@ class FastLiveNWL1Optimizer:
                 u_rms = torch.sqrt((u_flat * u_flat).mean() + 1e-16)
                 u_feat = (u_flat / torch.clamp_min(u_rms, 1e-6)).clamp(-5.0, 5.0)
                 base_dir = u_flat
-                shape_scale = m["aspect_scale"] * self.lr_mult
                 base_lr = lr_2d
             else:
                 u_feat = adam_dir
                 base_dir = adam_dir
-                shape_scale = self.lr_mult
                 base_lr = lr_1d
 
             with torch.amp.autocast("cuda", dtype=amp_dtype, enabled=amp_on):
@@ -511,12 +525,12 @@ class FastLiveNWL1Optimizer:
                     fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
                     ctrl["gamma"][tid], ctrl["beta"][tid],
                     ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
-                    base_lr, shape_scale,
+                    base_lr, self.shape_scales_t[tid],
                 )
             dw_flat = dw_flat.float()
             p.add_(dw_flat.view_as(p).to(p.dtype))
 
-            # Track trajectory curvature strictly on GPU tensors
+            # Track trajectory curvature + slow zig-zag-cancelling velocity & acceleration on GPU
             st["prev_dw_rms"] = torch.sqrt((dw_flat * dw_flat).mean() + 1e-16)
             if st["prev_dw"] is not None:
                 st["cos_prev"] = F.cosine_similarity(
@@ -525,9 +539,13 @@ class FastLiveNWL1Optimizer:
                 st["cos_ema"] = F.cosine_similarity(
                     dw_flat.unsqueeze(0), st["dw_ema"].unsqueeze(0), dim=1, eps=1e-12
                 ).squeeze(0)
+                st["accel"] = dw_flat - st["prev_dw"]
                 st["dw_ema"].mul_(0.85).add_(dw_flat, alpha=0.15)
+                st["v_slow"].mul_(0.94).add_(dw_flat, alpha=0.06)
             else:
                 st["dw_ema"] = dw_flat.clone()
+                st["v_slow"] = dw_flat.clone()
+                st["accel"] = torch.zeros_like(dw_flat)
             st["prev_dw"] = dw_flat
 
         return {
@@ -557,16 +575,23 @@ class FastLiveNWL1Optimizer:
             return {"accepted": False, "alpha": 0.0, "base_loss": 0.0, "new_loss": 0.0, "probes": 0}
 
         base_loss = probe_fn(self.model)
-        # Precompute per-layer leap delta once (same memory as 1 grad buffer)
+        # Precompute curved per-layer leap: c_eff[l] * s[l] * (v_slow[l] + accel_mix[l] * accel[l])
         deltas = []
         confs = self.last_leap_conf.tolist()
         scales = self.last_leap_scale.tolist()
-        for p, st, c_l, s_l in zip(self.params, self.states, confs, scales):
-            if st["dw_ema"] is None:
+        accels = self.last_leap_accel.tolist() if self.last_leap_accel is not None else [0.0] * len(confs)
+        n_active = 0
+        for p, st, c_l, s_l, a_l in zip(self.params, self.states, confs, scales, accels):
+            if st["v_slow"] is None or c_l <= 1e-6:
                 deltas.append(None)
                 continue
-            d = (st["dw_ema"] * (c_l * s_l)).view_as(p).to(p.dtype)
+            n_active += 1
+            curved = st["v_slow"] + a_l * st["accel"]
+            d = (curved * (c_l * s_l)).view_as(p).to(p.dtype)
             deltas.append(d)
+        if n_active == 0:
+            self.loss_tracker.record_leap_outcome(False, 0.0)
+            return {"accepted": False, "alpha": 0.0, "base_loss": base_loss, "new_loss": base_loss, "delta_loss": 0.0, "probes": 0}
 
         cur_alpha = 0.0
         probes = 0
@@ -819,7 +844,11 @@ def train_nwl1_3stage(
                 ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
                 is_matrix_2d=is_2d, base_dir=base_dir, w_flat=wf, shape_scale=sc,
             )
-            tgt_lr = 0.018 if is_2d else 0.0025
+            # Auto-teach LoRA scale: thin low-rank adapters use conservative lr=0.004 instead of 0.018!
+            if slot["meta"][tid]["is_low_rank"] > 0.5:
+                tgt_lr = 0.004
+            else:
+                tgt_lr = 0.018 if is_2d else 0.0025
             tgt = -tgt_lr * sc * base_dir
             denom = (tgt.pow(2).mean().detach() + 1e-10)
             im_loss = im_loss + F.mse_loss(pred, tgt) / denom
@@ -953,8 +982,8 @@ def train_nwl1_3stage(
         sfn, _, _ = spec["make_fns"](seed + 2000 + ep * 41)
         runner = FastLiveNWL1Optimizer(mdl, editor, device)
 
-        # Roll forward a few real NWL-1 steps to build velocity (dw_ema)
-        n_roll = random.randint(4, 10)
+        # Roll forward 14..20 real NWL-1 steps so v_slow cancels zig-zag & reaches realistic curvature
+        n_roll = random.randint(14, 20)
         editor.eval()
         for rs in range(1, n_roll + 1):
             mdl.train()
@@ -963,7 +992,7 @@ def train_nwl1_3stage(
             l.backward()
             runner.step(float(l.detach().item()), use_amp=False)
 
-        # Differentiable leap-confidence pass on current trajectory stats!
+        # Differentiable curved leap-confidence pass on current trajectory stats!
         editor.train()
         meta_opt.zero_grad(set_to_none=True)
         trainable_names = [n for n, p in mdl.named_parameters() if p.requires_grad]
@@ -986,22 +1015,23 @@ def train_nwl1_3stage(
             runner.h_tensors.detach() if runner.h_tensors is not None else None,
         )
 
-        # Apply differentiable per-layer leap: W_leap = W_base + c[l] * s[l] * dw_ema[l]
+        # Apply differentiable curved per-layer leap: W_leap = W_base + c[l]*s[l]*(v_slow + a[l]*accel)
         leaped_dict = {}
         for tid, (n, st) in enumerate(zip(trainable_names, runner.states)):
-            dema = st["dw_ema"]
-            if dema is None:
+            vs = st["v_slow"]
+            if vs is None:
                 leaped_dict[n] = base_dict[n]
             else:
-                step_d = (dema.detach().view_as(base_dict[n]) * ctrl["leap_conf"][tid] * ctrl["leap_scale"][tid])
+                curved = vs.detach() + ctrl["leap_accel"][tid] * st["accel"].detach()
+                step_d = (curved.view_as(base_dict[n]) * ctrl["leap_conf"][tid] * ctrl["leap_scale"][tid])
                 leaped_dict[n] = base_dict[n] + step_d.to(base_dict[n].dtype)
 
         post_loss = val_fl(mdl, {**frozen_dict, **leaped_dict, **buf_dict}, n_roll + leap_horizon)
         rel_leap = (post_loss - base_loss_val) / (abs(base_loss_val) + 1e-4)
         if torch.isfinite(rel_leap):
-            # Mild entropy/collapse prevention so confidence doesn't vanish to 0
+            # Mild target sparsity encourages keeping smooth layers open while letting oscillatory layers hit 0
             conf_mean = ctrl["leap_conf"].mean()
-            reg = 0.002 * ((conf_mean - 0.35) ** 2)
+            reg = 0.003 * ((conf_mean - 0.25) ** 2)
             (rel_leap + reg).backward()
             torch.nn.utils.clip_grad_norm_(editor.parameters(), 1.0)
             meta_opt.step()

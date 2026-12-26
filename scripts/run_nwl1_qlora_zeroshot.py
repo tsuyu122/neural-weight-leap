@@ -87,8 +87,8 @@ def run_trial(label, method, base_model, lora_cfg, tr_toks, val_toks, device, ed
         opt = torch.optim.AdamW(trainable, lr=1e-3, weight_decay=0.01)
     elif method == "normuon":
         opt = build_normuon_optimizer(model, muon_lr=0.005, adam_lr=5e-4, wd=1e-4, max_aspect_scale=2.0)
-    elif method in ("nwl1", "nwl1_0.2x", "nwl1_leap"):
-        lr_mult = 0.2 if method == "nwl1_0.2x" else 1.0
+    elif method in ("nwl1", "nwl1_0.2x", "nwl1_leap", "nwl1_leap_0.2x"):
+        lr_mult = 0.2 if method.endswith("_0.2x") else 1.0
         live = FastLiveNWL1Optimizer(model, editor, device, lr_mult=lr_mult)
     else:
         raise ValueError(method)
@@ -125,7 +125,7 @@ def run_trial(label, method, base_model, lora_cfg, tr_toks, val_toks, device, ed
             opt.step()
         else:
             live.step(loss_val, use_amp=True)
-            if method == "nwl1_leap" and st >= 8 and (st % 8 == 0):
+            if method.startswith("nwl1_leap") and st >= 8 and (st % 8 == 0):
                 leap_att += 1
                 res = live.leap_of_faith_binary_search(probe_fn, alphas=(1.0, 0.5, 0.25, 0.125), min_conf=0.10)
                 if res["accepted"]:

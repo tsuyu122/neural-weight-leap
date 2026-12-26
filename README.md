@@ -44,6 +44,18 @@ This repository holds all code, frozen checkpoints, unified raw results, and the
 
 ![NWL-1 Zero-Shot Qwen2.5-3B QLoRA](results/v4_nwl1/fig_nwl1_qwen3b_qlora.png)
 
+### Curved Sparse Leap-of-Faith (`NWL-1.1`, `102,357` params) & Zero-Recompile `torch.compile`
+
+Replacing linear `dw_ema` leaps + `sigmoid` confidence with a **learned sparse gate (`ReLU(tanh(z))`)**, **zig-zag-cancelling slow velocity (`v_slow`, `β=0.94`) + learned acceleration mix**, `14–20`-step Stage-C rollouts, and **0-D GPU tensor `shape_scales_t`** (eliminating Dynamo's 8-recompile fallback!):
+
+| Target Model | `NWL-1` linear leap acceptance | **`NWL-1.1` curved sparse leap acceptance** | Mean accepted `α` | Speed (`ms/step`) |
+|---|---:|---:|---:|---:|
+| **`YOCO-Medium 13.5M`** (Dense LM) | `0.0%` | **`85.7%`** (`12/14`: `7×1.0, 3×0.5, 2×0.25`) | **`0.75`** | **`268.1 ms`** *(down from `336.4 ms`, -20.3%!)* |
+| **`SparseMoE-Large 14.4M`** (8 experts Top-2) | `9.1%` (`α=0.125`) | **`90.9%`** (`10/11`: `5×1.0, 5×0.5`) | **`0.75`** | **`556.9 ms`** *(down from `581.6 ms`)* |
+| **`Qwen2.5-3B` 4-bit QLoRA** (`29.9M`, `0.2×`) | `0/6` *(at raw `1.0×`)* | `ppl 13.80 → 7.06` (`loss 1.954`, stable at `0.2×`) | — | `2676 ms` *(raw `1.0×` improved 14×: `ppl 1592.8 → 114.7`, `5/6` leaps accepted)* |
+
+*(Note: in `results_nwl1_qwen3b_qlora.json`, `NWL-1 (0.2×)` also reached a best intermediate `val_loss = 1.885` / **`ppl 6.59`** at step 40 — lower than all baselines — before oscillating to `7.06` at step 50.)*
+
 ### Runtime Speed Progression (Tesla T4)
 
 Exact `ms/step` progression logged in [`results/v4_nwl1/speed_progression.json`](results/v4_nwl1/speed_progression.json) to guide future kernel fusion work:
@@ -115,15 +127,16 @@ All results from the three iterations of this project are unified under [`result
 | **v3** | [`results/v3_scientific_proof/`](results/v3_scientific_proof/) | Direct `val_loss` meta-training (`functional_call`) for `NeuralOpt-Pure`, `NeuralOpt-Muon`, and `Meta-Leap`, 3 seeds + `207K → 44.9M` scaling measurements | `Meta-Leap` acceptance jumped to **50–100%**; `NeuralOpt-Pure` beat `AdamW` in wall-clock time on `ResNetTiny 4.0M` and `YOCO-Medium 13.5M` |
 | **v4 (`NWL-1`)** | [`results/v4_nwl1/`](results/v4_nwl1/) | `NWL-1` (`102,276` params): Global GRU + Cross-Layer Tensor Attention + `Polar-Express NorMuon` + 6-arch soup (Dense, Hybrid O(1)+MLA+MoD, Sparse MoE, LoRA, Vision, MSE) + Binary-Search Leap | Beat **both** `AdamW` and `NorMuon` zero-shot on `YOCO-Medium 13.5M` (`ppl 7.06`) and `SparseMoE-Large 14.4M` (`ppl 8.84`); `NorMuon (LoRA-safe)` beat `AdamW` on `Qwen2.5-3B` QLoRA (`ppl 6.90`) |
 
-## How it works
+## How it works (`NWL-1` Architecture)
 
 ```mermaid
 flowchart LR
-    G["Loss history<br/>(12 features)"] --> C["Tensor controller<br/>runs once per tensor"]
-    T["Tensor shape and recent updates<br/>(12 features)"] --> C
-    C -->|"FiLM"| M["Small MLP<br/>runs on every parameter"]
-    P["Gradients, recent updates, weights"] --> M
-    M --> U["Weight update"]
+    G["Global loss/PPL/leap stream<br/>(14 features)"] --> GG["GlobalGRU (32d)<br/>O(1) state"]
+    T["All tensor stats: geometry, curvature,<br/>grad_zero_frac, is_low_rank (16 features)"] --> CLA["Cross-Layer Tensor Attention (80d)<br/>+ TensorGRU (runs ONCE batched)"]
+    GG --> CLA
+    CLA -->|"FiLM + step/wd/leap gates"| M["Fused Micro-MLP (h=12)<br/>+ Polar-Express NorMuon"]
+    P["Gradients, moments, weights"] --> M
+    M --> U["Weight update & Curved Binary-Search Leap"]
 ```
 
 A controller looks at each weight tensor as a whole, and a very small MLP then computes the update of
@@ -207,18 +220,17 @@ python run_v3.py --data-dir ./data --out-dir ./out --ckpt-dir ./out/checkpoints 
 
 | Path | Content |
 |---|---|
-| `src/neural_opt.py` | NeuralOpt, the learned optimizer (`25K` params) |
-| `src/editor.py` | Meta-Leap, the network that predicts multi-step jumps |
-| `src/datasets.py` | Shared dataset loaders (FashionMNIST, CIFAR-10, TinyShakespeare) |
-| `src/leap_runner.py` | Trajectory recording and wall-clock benchmark engine |
-| `src/muon.py`, `src/models.py` | Muon optimizer and target architectures (CNN, ResNet, Autoencoder, YOCO) |
-| `run_v3.py` | Main reproducible experiment script |
-| `examples/quickstart_zeroshot.py` | Minimal script loading a frozen checkpoint to train a new model |
-| `checkpoints/` | The three trained editors, about 107 KB each |
-| `results/` | Unified results across `v1_trajectory_editor/`, `v2_imitation_leap/`, `v3_scientific_proof/`, and `unified_summary.json` |
-| `scripts/run_llm_qlora_zeroshot.py` | Zero-shot 4-bit QLoRA fine-tuning test on `Qwen/Qwen2.5-3B` |
-| `scripts/legacy/` | Preliminary v2 experiment scripts |
-| `notebooks/` | Colab notebook (`neural_weight_leap_v3.ipynb`) |
-| `tests/` | Six unit tests (also run in GitHub Actions CI) |
-| `PAPER_REPORT.md` | Full technical report |
-| `LICENSE` | MIT License |
+| `src/nwl1.py` | **`NWL-1` (`102K` params):** Global GRU + Cross-Layer Tensor Attention + Fused Micro-MLP + Curved Binary-Search Leap |
+| `src/spectral.py` | **Polar Express + NorMuon** with `safe_aspect_scale` for Dense, MoE, and thin LoRA matrices |
+| `src/models_v4.py` | Multi-architecture proxy & eval models (`DenseGQA`, `HybridO1MoD`, `SparseMoE`, `SparseMoE-Large 14.4M`, `LoRA-LM`) |
+| `src/neural_opt.py`, `src/editor.py` | v3 `NeuralOpt` (`25K` params) and `Meta-Leap` |
+| `src/datasets.py`, `src/leap_runner.py` | Shared GPU-preloaded dataset loaders and wall-clock benchmark engine |
+| `src/muon.py`, `src/models.py` | Muon optimizer and v3 target architectures (`CompactCNN`, `WideCNN`, `ResNetTiny`, `WideConvAE`, `YOCO`) |
+| `run_nwl1.py`, `run_v3.py` | Main reproducible experiment scripts for `NWL-1` (v4) and v3 |
+| `scripts/run_nwl1_qlora_zeroshot.py`, `scripts/run_llm_qlora_zeroshot.py` | Zero-shot 4-bit QLoRA fine-tuning benchmarks on `Qwen/Qwen2.5-3B` |
+| `examples/quickstart_nwl1.py`, `examples/quickstart_zeroshot.py` | Minimal CPU/GPU scripts loading frozen checkpoints zero-shot |
+| `checkpoints/` | Frozen checkpoints: `nwl1.pt` (`411 KB`, `102K` params) and three v3 checkpoints (`~107 KB` each) |
+| `results/` | Unified results across `v1_trajectory_editor/`, `v2_imitation_leap/`, `v3_scientific_proof/`, `v4_nwl1/`, and `unified_summary.json` |
+| `tests/` | **12 unit tests** (`test_v3_sanity.py` + `test_nwl1_sanity.py`), run in GitHub Actions CI |
+| `requirements.txt`, `requirements-qlora.txt` | Core PyTorch dependencies and optional QLoRA dependencies |
+| `PAPER_REPORT.md`, `LICENSE` | Full technical report and MIT License |

@@ -79,8 +79,8 @@ class TestNWL1Sanity(unittest.TestCase):
             loss = F.cross_entropy(mdl(x).view(-1, 32), x.view(-1))
             loss.backward()
             info = opt.step(float(loss.item()), use_amp=False)
-            self.assertTrue(0.0 < info["mean_conf"] < 1.0)
-            self.assertTrue(0.5 < info["mean_scale"] < 6.0)
+            self.assertTrue(0.0 <= info["mean_conf"] < 1.0)
+            self.assertTrue(0.5 < info["mean_scale"] < 8.0)
 
         w_before = [p.detach().clone() for p in mdl.parameters() if p.requires_grad]
         res = opt.leap_of_faith_binary_search(probe, alphas=(1.0, 0.5, 0.25), min_conf=0.0)
