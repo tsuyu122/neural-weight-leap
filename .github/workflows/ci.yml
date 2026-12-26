@@ -20,6 +20,6 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
           pip install numpy matplotlib
       - name: Run unit tests
-        run: python -m unittest tests/test_v3_sanity.py -v
+        run: python -m unittest tests/test_v3_sanity.py tests/test_nwl1_sanity.py -v
       - name: Run zero-shot quickstart example
         run: python examples/quickstart_zeroshot.py

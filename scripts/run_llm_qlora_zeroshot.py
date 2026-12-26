@@ -200,7 +200,9 @@ def run_qlora_trial(
 
 
 def main():
-    os.makedirs("/content/results_qlora", exist_ok=True)
+    out_dir = os.environ.get("NWL_OUT_DIR", "results/v3_scientific_proof")
+    ckpt_dir = os.environ.get("NWL_CKPT_DIR", "checkpoints")
+    os.makedirs(out_dir, exist_ok=True)
     device = torch.device("cuda")
     model_id = "Qwen/Qwen2.5-3B"
 
@@ -234,9 +236,9 @@ def main():
 
     # Load FROZEN ~25K v3 checkpoints (ZERO retraining!)
     ed_pure = HierarchicalNeuralOptimizer(use_muon_feature=False).to(device)
-    ed_pure.load_state_dict(torch.load("/content/checkpoints/neural_opt_pure.pt", map_location=device, weights_only=True))
+    ed_pure.load_state_dict(torch.load(os.path.join(ckpt_dir, "neural_opt_pure.pt"), map_location=device, weights_only=True))
     ed_muon = HierarchicalNeuralOptimizer(use_muon_feature=True).to(device)
-    ed_muon.load_state_dict(torch.load("/content/checkpoints/neural_opt_muon.pt", map_location=device, weights_only=True))
+    ed_muon.load_state_dict(torch.load(os.path.join(ckpt_dir, "neural_opt_muon.pt"), map_location=device, weights_only=True))
 
     print("\n--- Running 50-Step Zero-Shot Fine-Tuning Trials on Qwen2.5-3B (Unseen Text) ---", flush=True)
     trials = []
@@ -273,10 +275,10 @@ def main():
     axes[1].grid(True, alpha=0.25); axes[1].legend(fontsize=8)
 
     plt.tight_layout()
-    fig.savefig("/content/results_qlora/fig_qwen3b_qlora_zeroshot.png", dpi=200)
+    fig.savefig(os.path.join(out_dir, "fig_qwen3b_qlora_zeroshot.png"), dpi=200)
     plt.close(fig)
 
-    with open("/content/results_qlora/results_qwen3b_qlora.json", "w") as f:
+    with open(os.path.join(out_dir, "results_qwen3b_qlora.json"), "w") as f:
         json.dump({"model_id": model_id, "gpu": torch.cuda.get_device_name(0), "trials": trials}, f, indent=2)
 
     print("\nQLoRA ZERO-SHOT TEST COMPLETE!", flush=True)

@@ -2,8 +2,9 @@
 Quickstart: Zero-Shot Training with Frozen NWL-1 (102K params)
 ==============================================================
 Demonstrates drop-in optimization of any PyTorch model using the frozen
-`checkpoints/nwl1.pt` editor with ZERO traditional optimizer underneath,
-plus reversible in-place Binary-Search Leap-of-Faith!
+`checkpoints/nwl1.pt` learned optimizer modulator (FiLM + residual Micro-MLP
+on top of Polar-Express NorMuon / Adam directions) with reversible in-place
+Binary-Search Leap-of-Faith.
 
 Run from repo root:
     python examples/quickstart_nwl1.py

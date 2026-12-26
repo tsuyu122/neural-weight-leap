@@ -304,6 +304,8 @@ class FastLiveNWL1Optimizer:
         self.h_tensors: Optional[torch.Tensor] = None
         self.last_leap_conf: Optional[torch.Tensor] = None
         self.last_leap_scale: Optional[torch.Tensor] = None
+        self.last_dyn_rows: Optional[torch.Tensor] = None
+        self.last_g_norms: Tuple[float, float] = (1.0, 0.0)
         self.global_step = 0
 
         # Pre-compute static metadata tensor once on GPU
@@ -402,8 +404,11 @@ class FastLiveNWL1Optimizer:
 
         # Single combined sync for GlobalLossTracker scalar norm
         g_norms = torch.stack([g_w_sq.sqrt(), g_dw_sq.sqrt()]).tolist()
+        self.last_g_norms = (g_norms[0], g_norms[1])
+        dyn_mat = torch.stack(dyn_rows, dim=0)
+        self.last_dyn_rows = dyn_mat.detach()
         g_feat = self.loss_tracker.update_and_get_features(loss_val, g_norms[1], g_norms[0], self.device)
-        tensor_feats = torch.cat([torch.stack(dyn_rows, dim=0), self.static_meta_t], dim=-1)  # [N_t, 16]
+        tensor_feats = torch.cat([dyn_mat, self.static_meta_t], dim=-1)  # [N_t, 16]
 
         # Single batched Cross-Layer Attention + GRU Controller pass!
         ctrl, self.h_global, self.h_tensors = self.editor.forward_controllers(
@@ -733,7 +738,9 @@ def train_nwl1_3stage(
             slot["m1"], slot["m2"], slot["v"], slot["rv"],
             slot["pdw"], slot["dema"], slot["step"], device,
         )
-        g_feat = slot["tracker"].update_and_get_features(loss_val, 0.0, 1.0, device)
+        g_w_norm = math.sqrt(sum(float((p.detach().float() ** 2).sum().item()) for p in slot["params"]) + 1e-16)
+        g_dw_norm = math.sqrt(sum(float((d ** 2).sum().item()) for d in slot["pdw"] if d is not None) + 1e-16)
+        g_feat = slot["tracker"].update_and_get_features(loss_val, g_dw_norm, g_w_norm, device)
         t_feats = torch.cat([dyn, slot["static"]], dim=-1)
 
         meta_opt.zero_grad(set_to_none=True)
@@ -815,11 +822,12 @@ def train_nwl1_3stage(
             # Functional call via sfn adapter: swap parameters temporarily if needed
             return functional_call(mdl, merged, (spec["get_batch"](step_idx),)) if "get_batch" in spec else None
 
+        val_fl = spec.get("val_func_loss", spec["func_loss"])
         meta_opt.zero_grad(set_to_none=True)
-        # Measure baseline loss before unroll
+        # Measure baseline validation loss before unroll
         with torch.no_grad():
             full_dict = {**frozen_dict, **params_dict, **buf_dict}
-            l0_val = float(spec["func_loss"](mdl, full_dict, warmup + 1).item())
+            l0_val = float(val_fl(mdl, full_dict, warmup + 1).item())
         cur_loss_val = l0_val
 
         for k in range(1, unroll_steps + 1):
@@ -830,7 +838,9 @@ def train_nwl1_3stage(
             dyn, prepared, m1, m2, v, rv = _build_differentiable_step_stats(
                 meta, plist, grads, m1, m2, v, rv, pdw, dema, warmup + k, device
             )
-            g_feat = tracker.update_and_get_features(float(l_k.detach().item()), 0.0, 1.0, device)
+            g_w_norm = math.sqrt(sum(float((p.detach().float() ** 2).sum().item()) for p in plist) + 1e-16)
+            g_dw_norm = math.sqrt(sum(float((d ** 2).sum().item()) for d in pdw if d is not None) + 1e-16)
+            g_feat = tracker.update_and_get_features(float(l_k.detach().item()), g_dw_norm, g_w_norm, device)
             t_feats = torch.cat([dyn, static_t], dim=-1)
             ctrl, hg, ht = editor.forward_controllers(g_feat, t_feats, hg, ht)
 
@@ -850,9 +860,9 @@ def train_nwl1_3stage(
             params_dict = new_dict
             pdw, dema = new_pdw, new_dema
 
-        # Final validation meta-loss (exact gradient through all K steps!)
+        # Final validation meta-loss on held-out split (exact gradient through all K steps!)
         final_full = {**frozen_dict, **params_dict, **buf_dict}
-        meta_val = spec["func_loss"](mdl, final_full, warmup + unroll_steps + 1)
+        meta_val = val_fl(mdl, final_full, warmup + unroll_steps + 1)
         rel_meta = (meta_val - l0_val) / (abs(l0_val) + 1e-4)
         if torch.isfinite(rel_meta):
             rel_meta.backward()
@@ -895,25 +905,15 @@ def train_nwl1_3stage(
         buf_dict = dict(mdl.named_buffers())
         base_dict = {n: p.detach() for n, p in mdl.named_parameters() if p.requires_grad}
 
+        val_fl = spec.get("val_func_loss", spec["func_loss"])
         with torch.no_grad():
-            base_loss_val = float(spec["func_loss"](mdl, {**frozen_dict, **base_dict, **buf_dict}, n_roll + 1).item())
+            base_loss_val = float(val_fl(mdl, {**frozen_dict, **base_dict, **buf_dict}, n_roll + 1).item())
 
-        dyn_rows = []
-        for st in runner.states:
-            dema = st["dw_ema"] if st["dw_ema"] is not None else torch.zeros(1, device=device)
-            p_rms = st["prev_dw_rms"]
-            dyn_rows.append(torch.stack([
-                torch.zeros((), device=device),
-                torch.zeros((), device=device),
-                torch.clamp(torch.log10(p_rms + 1e-8) / 4.0, -3.0, 2.0),
-                st["cos_prev"],
-                st["cos_ema"],
-                torch.zeros((), device=device),
-                torch.zeros((), device=device),
-                torch.full((), 0.5, device=device),
-            ]))
-        t_feats = torch.cat([torch.stack(dyn_rows, dim=0), runner.static_meta_t], dim=-1)
-        g_feat = runner.loss_tracker.update_and_get_features(base_loss_val, 0.0, 1.0, device)
+        # Reuse REAL last-step dynamic tensor stats (zero train/inference distribution shift!)
+        t_feats = torch.cat([runner.last_dyn_rows.to(device), runner.static_meta_t], dim=-1)
+        g_feat = runner.loss_tracker.update_and_get_features(
+            base_loss_val, runner.last_g_norms[1], runner.last_g_norms[0], device
+        )
         ctrl, _, _ = editor.forward_controllers(
             g_feat, t_feats,
             runner.h_global.detach() if runner.h_global is not None else None,
@@ -930,7 +930,7 @@ def train_nwl1_3stage(
                 step_d = (dema.detach().view_as(base_dict[n]) * ctrl["leap_conf"][tid] * ctrl["leap_scale"][tid])
                 leaped_dict[n] = base_dict[n] + step_d.to(base_dict[n].dtype)
 
-        post_loss = spec["func_loss"](mdl, {**frozen_dict, **leaped_dict, **buf_dict}, n_roll + leap_horizon)
+        post_loss = val_fl(mdl, {**frozen_dict, **leaped_dict, **buf_dict}, n_roll + leap_horizon)
         rel_leap = (post_loss - base_loss_val) / (abs(base_loss_val) + 1e-4)
         if torch.isfinite(rel_leap):
             # Mild entropy/collapse prevention so confidence doesn't vanish to 0
