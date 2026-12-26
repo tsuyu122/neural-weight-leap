@@ -74,16 +74,19 @@ Unseen corpus (*Alice in Wonderland*, 50 steps, Tesla T4):
 
 ![NWL-1 Zero-Shot Qwen2.5-3B QLoRA](results/nwl1/fig_nwl1_qwen3b_qlora.png)
 
-### 4. Long-Horizon Stress Test (`1,000` Steps on `YOCO-Medium 13.5M` vs CosineLR Baselines)
+### 4. Long-Horizon Proof (`1,000` Steps on `YOCO-Medium 13.5M` vs Tuned CosineLR Baselines)
 
-To honestly test long-horizon stability beyond the 100–120 step launch regime, we ran **`1,000` steps** against tuned `Warmup (50) + CosineLR` baselines (`results/nwl1/long_horizon_1000_results.json`):
+With continuous horizon features (`log_step`, `train_progress`) and multi-horizon curriculum training (early/mid/late warmups + cosine Stage A + held-out `probe` Stage B), **`NWL-1 1.0` learns its own internal learning-rate decay** (`results/nwl1/long_horizon_1000_results.json`):
 
 | Method (`1,000` steps, `YOCO-Medium 13.5M`) | Best Val Loss (`ppl`) | End Val Loss (`ppl`) | Wall-Clock (`ms/st`) | Finding |
 |---|---:|---:|---:|---|
-| **`NorMuon (PolarExp) + Warmup + CosineLR`** | **`1.566` (`4.79`)** | **`1.566` (`4.79`)** | `153.5 s` (`153.5 ms`) | **Best long-horizon convergence** |
-| `AdamW + Warmup + CosineLR` | `1.680` (`5.37`) | `1.680` (`5.37`) | `94.0 s` (`94.0 ms`) | Clean, stable decay |
-| `NWL-1 1.0` *(no external LR decay)* | `2.053` (`7.79`) | `3.213` (`24.86`) | `258.1 s` (`258.1 ms`) | Strong early launch, then overfits/drifts without cosine decay |
-| `NWL-1 1.0 + Curved Leap (k=6)` | `2.135` (`8.45`) | `2.741` (`15.50`) | `299.8 s` (`299.8 ms`) | `57.6%` leap accept (`α=0.83`), reduces late drift vs no-leap |
+| **`NorMuon (PolarExp) + Warmup + CosineLR`** | **`1.566` (`4.79`)** | **`1.566` (`4.79`)** | `155.1 s` (`155.1 ms`) | **Best overall long-horizon loss** |
+| `AdamW + Warmup + CosineLR` | `1.680` (`5.37`) | `1.680` (`5.37`) | `95.5 s` (`95.5 ms`) | Tuned cosine baseline |
+| **`NWL-1 1.0 (Self-Scheduled, NO ext LR!)`** | **`1.689` (`5.41`)** | **`1.689` (`5.41`)** | `228.7 s` (`228.7 ms`) | **Zero overfitting (`end == best`), matches `AdamW + CosineLR` with ZERO external LR schedule!** |
+| `NWL-1 1.0 + Warmup + CosineLR` | `1.841` (`6.30`) | `1.841` (`6.30`) | `229.1 s` (`229.1 ms`) | Double-decays (confirms internal decay is active!) |
+| `NWL-1 1.0 + CosineLR + Curved Leap (k=6)` | `1.830` (`6.23`) | `1.830` (`6.23`) | `275.4 s` (`275.4 ms`) | `54.5%` leap accept (`α=1.18`), beats no-leap cosine |
+
+*(Before adding the long-horizon curriculum, constant-LR `NWL-1` overfit to `end = 3.213` / `ppl 24.86` at step 1,000; the self-scheduled curriculum eliminated overfitting completely and dropped final `val_loss` by **`-1.525`**!)*
 
 ![NWL-1 1,000-Step Long-Horizon Stress Test](results/nwl1/fig_nwl1_long_horizon_1000.png)
 

@@ -66,9 +66,10 @@ def extract_tensor_meta_v4(model: nn.Module) -> List[dict]:
 
 
 class GlobalLossTrackerV4:
-    """Scale-invariant global tracker with online leap/binary-search outcome feedback (RSL)."""
-    def __init__(self, leap_k: int = 8):
+    """Scale-invariant global tracker with continuous horizon progress & leap feedback (RSL)."""
+    def __init__(self, leap_k: int = 8, total_steps: Optional[int] = None):
         self.leap_k = leap_k
+        self.total_steps = total_steps
         self.reset()
 
     def reset(self):
@@ -124,7 +125,12 @@ class GlobalLossTrackerV4:
         loss_snr = max(min(self.vel_ema / (math.sqrt(self.var_ema) + 1e-5), 5.0), -5.0)
         log1p_loss = min(math.log1p(max(loss_val, 0.0)) / 3.0, 3.0)
         gap_best = max(min((loss_val - self.best_loss) / (abs(self.best_loss) + 1e-6) * 5.0, 5.0), 0.0)
-        is_early = 1.0 if self.step < 20 else 0.0
+        # Continuous horizon features (VeLO-style): allows learned cosine decay across 10..10,000+ steps!
+        log_step = min(math.log10(self.step + 1.0) / 4.0, 1.0)
+        if self.total_steps is not None and self.total_steps > 0:
+            train_progress = min(float(self.step) / float(self.total_steps), 1.0)
+        else:
+            train_progress = 1.0 - math.exp(-float(self.step) / 500.0)
         log_dw_ratio = max(min(math.log10(global_dw_norm / (global_w_norm + 1e-8) + 1e-8) / 4.0, 2.0), -3.0)
 
         return torch.tensor([
@@ -139,8 +145,8 @@ class GlobalLossTrackerV4:
             self.accept_rate_ema,
             self.last_alpha,
             self.avg_alpha_ema,
-            is_early,
-            self.leap_k / 10.0,
+            log_step,
+            train_progress,
             log_dw_ratio,
         ], dtype=torch.float32, device=device)
 
@@ -343,6 +349,7 @@ class FastLiveNWL1Optimizer:
         b2: float = 0.99,
         ns_steps: int = 5,
         lr_mult: float = 1.0,
+        total_steps: Optional[int] = None,
         use_compile: bool = True,
         use_triton: bool = True,
         use_batched_normuon: bool = True,
@@ -354,6 +361,7 @@ class FastLiveNWL1Optimizer:
         self.b2 = b2
         self.ns_steps = ns_steps
         self.lr_mult = lr_mult
+        self.total_steps = total_steps
         self.use_triton = use_triton and HAS_TRITON and (device.type == "cuda")
         self.use_batched_normuon = use_batched_normuon
         self._micro_fn = _fused_param_micro_update
@@ -367,7 +375,7 @@ class FastLiveNWL1Optimizer:
 
         self.meta = extract_tensor_meta_v4(model)
         self.params = [p for p in model.parameters() if p.requires_grad]
-        self.loss_tracker = GlobalLossTrackerV4(leap_k=8)
+        self.loss_tracker = GlobalLossTrackerV4(leap_k=8, total_steps=total_steps)
         self.h_global: Optional[torch.Tensor] = None
         self.h_tensors: Optional[torch.Tensor] = None
         self.last_leap_conf: Optional[torch.Tensor] = None
@@ -377,12 +385,13 @@ class FastLiveNWL1Optimizer:
         self.last_g_norms: Tuple[float, float] = (1.0, 0.0)
         self.global_step = 0
 
-        # Pre-allocate per-tensor shape scales on GPU (0-D tensor slices prevent Dynamo recompiles!)
-        self.shape_scales_t = torch.tensor(
-            [(m["aspect_scale"] if m["is_muon_eligible"] else 1.0) * lr_mult for m in self.meta],
+        # Pre-allocate per-tensor base aspect scales on GPU (0-D tensor slices prevent Dynamo recompiles!)
+        self._base_scales_t = torch.tensor(
+            [(m["aspect_scale"] if m["is_muon_eligible"] else 1.0) for m in self.meta],
             dtype=torch.float32,
             device=device,
         )
+        self.shape_scales_t = self._base_scales_t * float(lr_mult)
 
         # Pre-compute static metadata tensor once on GPU
         static_rows = []
@@ -415,6 +424,12 @@ class FastLiveNWL1Optimizer:
                 "prev_dw_rms": torch.zeros((), dtype=torch.float32, device=device),
                 "step": 0,
             })
+
+    @torch.no_grad()
+    def set_lr_mult(self, lr_mult: float):
+        """Dynamically adjust global LR multiplier in-place (zero Dynamo recompile!)."""
+        self.lr_mult = float(lr_mult)
+        self.shape_scales_t.copy_(self._base_scales_t).mul_(self.lr_mult)
 
     @torch.no_grad()
     def step(self, loss_val: float, use_amp: bool = True) -> dict:
@@ -878,9 +893,11 @@ def train_nwl1_3stage(
         sfn, _, _ = spec["make_fns"](seed + ti * 17)
         meta = extract_tensor_meta_v4(mdl)
         params = [p for p in mdl.parameters() if p.requires_grad]
+        horizon_a = max(stage_a_iters // max(len(task_specs), 1), 24)
         active.append({
             "spec": spec, "model": mdl, "sfn": sfn, "meta": meta, "static": make_static_meta(meta),
-            "params": params, "tracker": GlobalLossTrackerV4(leap_k=8),
+            "params": params, "tracker": GlobalLossTrackerV4(leap_k=8, total_steps=horizon_a),
+            "horizon": horizon_a,
             "m1": [torch.zeros_like(p, dtype=torch.float32) for p in params],
             "m2": [torch.zeros_like(p, dtype=torch.float32) for p in params],
             "v": [torch.zeros_like(p, dtype=torch.float32) for p in params],
@@ -921,6 +938,9 @@ def train_nwl1_3stage(
         )
         im_loss = torch.zeros((), device=device)
         targets = []
+        # Teach cosine LR annealing in Stage A so NWL-1 learns internal long-horizon decay!
+        prog_a = min(float(slot["step"]) / float(max(slot["horizon"], 1)), 1.0)
+        cos_decay = 0.12 + 0.88 * 0.5 * (1.0 + math.cos(math.pi * prog_a))
         for tid, (pfeat, base_dir, wf, sc, is_2d) in enumerate(prepared):
             pred = editor.apply_micro_mlp(
                 pfeat, ctrl["gamma"][tid], ctrl["beta"][tid],
@@ -929,10 +949,10 @@ def train_nwl1_3stage(
             )
             # Auto-teach LoRA scale: thin low-rank adapters use conservative lr=0.004 instead of 0.018!
             if slot["meta"][tid]["is_low_rank"] > 0.5:
-                tgt_lr = 0.004
+                tgt_lr = 0.004 * cos_decay
             else:
-                tgt_lr = 0.018 if is_2d else 0.0025
-            tgt = -tgt_lr * sc * base_dir
+                tgt_lr = (0.018 if is_2d else 0.0025) * cos_decay
+            tgt = -tgt_lr * sc * base_dir - (1e-4 * tgt_lr) * wf
             denom = (tgt.pow(2).mean().detach() + 1e-10)
             im_loss = im_loss + F.mse_loss(pred, tgt) / denom
             targets.append(tgt.detach())
@@ -972,10 +992,21 @@ def train_nwl1_3stage(
         buf_dict = dict(mdl.named_buffers())
         params_dict = {n: p.detach().clone().requires_grad_(True) for n, p in mdl.named_parameters() if p.requires_grad}
 
-        # Short random warmup (0..12 steps) so Editor sees early AND mid optimization regimes
-        warmup = random.randint(0, 12)
+        # Full-horizon curriculum warmup (early=0..15, mid=40..90, late=140..240) so NWL-1
+        # learns to self-anneal and prevent late-horizon overfitting on held-out val_func_loss!
+        regime = ep % 3
+        if regime == 0:
+            warmup = random.randint(0, 15)
+            sim_total = random.randint(100, 1000)
+        elif regime == 1:
+            warmup = random.randint(40, 90)
+            sim_total = max(warmup + 50, random.randint(150, 400))
+        else:
+            warmup = random.randint(120, 200)
+            sim_total = warmup + random.randint(15, 60)
+
         if warmup > 0:
-            w_opt = torch.optim.AdamW([p for p in mdl.parameters() if p.requires_grad], lr=2e-3)
+            w_opt = torch.optim.AdamW([p for p in mdl.parameters() if p.requires_grad], lr=2e-3, weight_decay=1e-4)
             for ws in range(1, warmup + 1):
                 w_opt.zero_grad(set_to_none=True)
                 wl = sfn(mdl, ws)
@@ -990,7 +1021,8 @@ def train_nwl1_3stage(
         pdw = [None for _ in trainable_names]
         ppdw = [None for _ in trainable_names]
         dema = [None for _ in trainable_names]
-        tracker = GlobalLossTrackerV4(leap_k=unroll_steps)
+        tracker = GlobalLossTrackerV4(leap_k=unroll_steps, total_steps=sim_total)
+        tracker.step = warmup
         hg, ht = None, None
 
         def eval_dict_loss(pdict, step_idx):
