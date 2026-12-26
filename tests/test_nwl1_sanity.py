@@ -96,6 +96,18 @@ class TestNWL1Sanity(unittest.TestCase):
         self.assertTrue(all(x["is_low_rank"] == 1.0 for x in meta))
         self.assertTrue(all(x["aspect_scale"] == 1.0 for x in meta))
 
+    def test_load_official_safetensors_checkpoint(self):
+        import os
+        from safetensors.torch import load_file
+        path = os.path.join("checkpoints", "nwl1-110k.safetensors")
+        if not os.path.exists(path):
+            self.skipTest("Official safetensors checkpoint not present")
+        ed = NWL1Editor()
+        sd = load_file(path, device="cpu")
+        ed.load_state_dict(sd, strict=True)
+        for p in ed.parameters():
+            self.assertTrue(torch.isfinite(p).all())
+
 
 if __name__ == "__main__":
     unittest.main()

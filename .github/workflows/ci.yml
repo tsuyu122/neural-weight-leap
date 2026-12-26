@@ -18,9 +18,9 @@ jobs:
         run: |
           pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-          pip install numpy matplotlib
+          pip install numpy matplotlib safetensors
       - name: Run unit tests
-        run: python -m unittest tests/test_v3_sanity.py tests/test_nwl1_sanity.py -v
+        run: python -m unittest tests/test_v3_sanity.py tests/test_nwl1_sanity.py tests/test_triton_fused.py -v
       - name: Run zero-shot quickstart examples
         run: |
           python examples/quickstart_zeroshot.py

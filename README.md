@@ -54,8 +54,8 @@ flowchart LR
 
 | Unseen Target Model | `NWL-1` (no leap) | **`NWL-1` + Doubling Curved Leap** | Leap Accept (`mean α`) | Speedup to Reach `no_leap` Loss |
 |---|---|---|---|---|
-| **`YOCO-Medium 13.5M`** (120 steps) | `loss 2.123` (`ppl 8.35`, `30.71s`) | **`loss 2.095` (`ppl 8.12`, `leap_k=4`)** | **`71.4%`** (`α=1.00`, `ΔL=-0.0185`) | **`-33.3%` backprops (`80/120`), `-19.0%` wall-clock (`24.89s` vs `30.71s`)** |
-| **`ResNetTiny 4.0M`** (120 steps) | `loss 1.558` (`acc 44.82%`) | **`loss 1.455` (`acc 47.00%`, `leap_k=4`)** | **`85.7%`–`94.7%`** (`α=1.36–1.48`) | **`-39.4%` backprops (`72.7/120` at `leap_k=6`), `+2.18%` acc at `leap_k=4`** |
+| **`YOCO-Medium 13.5M`** (120 st, 2 seeds) | `loss 2.102 ± 0.021` (`ppl 8.18`) | `loss 2.164 ± 0.070` (`leap_k=4`) | **`73.2%`** (`α=1.05`) | Seed `101`: **`-33.3%` backprops, `-19.0%` wall**; Seed `202`: high variance (`ppl 9.34` vs `8.01`) |
+| **`ResNetTiny 4.0M`** (120 st, 2 seeds) | `loss 1.528 ± 0.030` (`acc 44.29%`) | **`loss 1.466 ± 0.012` (`acc 46.55%`, `leap_k=4`)** | **`87.5%`–`92.1%`** (`α=1.44–1.48`) | **Consistent 2-seed win (`+2.26%` acc, `-0.062` loss; `-39.4%` backprops at `k=6`)** |
 | **`SparseMoE-Large 14.4M`** (100 steps) | `loss 2.245` (`ppl 9.44`) | `loss 2.258` (`ppl 9.56`, `leap_k=4`) | **`91.3%`–`100.0%`** (`α=0.87–1.02`) | `100%` local leap acceptance; neutral final loss |
 
 ![NWL-1 Curved Doubling Leap Acceleration](results/nwl1/fig_nwl1_leap_acceleration.png)
@@ -74,10 +74,24 @@ Unseen corpus (*Alice in Wonderland*, 50 steps, Tesla T4):
 
 ![NWL-1 Zero-Shot Qwen2.5-3B QLoRA](results/nwl1/fig_nwl1_qwen3b_qlora.png)
 
-### 4. Runtime Speed Progression (Tesla T4)
+### 4. Long-Horizon Stress Test (`1,000` Steps on `YOCO-Medium 13.5M` vs CosineLR Baselines)
 
-Exact `ms/step` benchmarks tracked in [`results/nwl1/speed_progression.json`](results/nwl1/speed_progression.json):
-- Eliminating per-tensor `.item()` syncs + 0-D GPU `shape_scales_t` (`torch.compile`) cut `YOCO-Medium 13.5M` step time to **`255.9 ms/st`** (-23.9%) and `SparseMoE-Large 14.4M` to **`519.9 ms/st`**.
+To honestly test long-horizon stability beyond the 100–120 step launch regime, we ran **`1,000` steps** against tuned `Warmup (50) + CosineLR` baselines (`results/nwl1/long_horizon_1000_results.json`):
+
+| Method (`1,000` steps, `YOCO-Medium 13.5M`) | Best Val Loss (`ppl`) | End Val Loss (`ppl`) | Wall-Clock (`ms/st`) | Finding |
+|---|---:|---:|---:|---|
+| **`NorMuon (PolarExp) + Warmup + CosineLR`** | **`1.566` (`4.79`)** | **`1.566` (`4.79`)** | `153.5 s` (`153.5 ms`) | **Best long-horizon convergence** |
+| `AdamW + Warmup + CosineLR` | `1.680` (`5.37`) | `1.680` (`5.37`) | `94.0 s` (`94.0 ms`) | Clean, stable decay |
+| `NWL-1 1.0` *(no external LR decay)* | `2.053` (`7.79`) | `3.213` (`24.86`) | `258.1 s` (`258.1 ms`) | Strong early launch, then overfits/drifts without cosine decay |
+| `NWL-1 1.0 + Curved Leap (k=6)` | `2.135` (`8.45`) | `2.741` (`15.50`) | `299.8 s` (`299.8 ms`) | `57.6%` leap accept (`α=0.83`), reduces late drift vs no-leap |
+
+![NWL-1 1,000-Step Long-Horizon Stress Test](results/nwl1/fig_nwl1_long_horizon_1000.png)
+
+### 5. Runtime Speed Progression — Triton Kernel + Batched BMM (Tesla T4)
+
+Adding [`src/triton_fused.py`](src/triton_fused.py) (custom `@triton.jit` kernel fusing Micro-MLP + weight/velocity updates + batched `torch.bmm` Polar-Express NorMuon over same-shape 2D matrices):
+- **`SparseMoE-Large 14.4M`:** dropped from `581.6 ms/st` (eager) → `524.2 ms/st` (compiled) → **`325.9 ms/st`** (**`-44.0%` total time, `1.87×` faster optimizer step**, within `46 ms` of raw `NorMuon`!)
+- **`YOCO-Medium 13.5M`:** dropped from `336.4 ms/st` (eager) → **`227.7 ms/st`** (**`-32.3%` total time**!)
 
 ![Runtime Speed Progression](results/nwl1/fig_speed_progression.png)
 
@@ -140,7 +154,7 @@ python scripts/run_nwl1_qlora_zeroshot.py
 |---|---|
 | `checkpoints/nwl1-110k.safetensors` | **Official `NWL-1 1.0` (`102,357` params, `411 KB`) in SafeTensors format** |
 | `checkpoints/nwl1.pt` | PyTorch checkpoint with training metadata |
-| `src/nwl1.py` | `NWL1Editor`, `FastLiveNWL1Optimizer`, Curved Doubling Leap, and 3-stage training |
+| `src/nwl1.py`, `src/triton_fused.py` | `NWL1Editor`, `FastLiveNWL1Optimizer`, custom `@triton.jit` fused kernel & batched `bmm` Polar Express |
 | `src/spectral.py` | `Polar Express + NorMuon` with `safe_aspect_scale` for Dense, MoE, and LoRA |
 | `src/models_v4.py`, `src/models.py` | Proxy & unseen target architectures (`DenseGQA`, `HybridO1MoD`, `SparseMoE`, `LoRA-LM`, `YOCO`, `ResNetTiny`, `WideConvAE`) |
 | `src/datasets.py` | Shared GPU-preloaded dataset loaders (`FashionMNIST`, `CIFAR-10`, `TinyShakespeare`) |
@@ -148,5 +162,5 @@ python scripts/run_nwl1_qlora_zeroshot.py
 | `scripts/run_nwl1_qlora_zeroshot.py` | Zero-shot 4-bit QLoRA benchmark on `Qwen/Qwen2.5-3B` |
 | `examples/quickstart_nwl1.py` | Minimal runnable zero-shot example |
 | `results/nwl1/`, `results/unified_summary.json` | Raw benchmark JSONs, speed progression, and 200 DPI figures (historical runs archived in `results/archive/`) |
-| `tests/` | **12 automated unit tests** (`test_nwl1_sanity.py` + `test_v3_sanity.py`), run in GitHub Actions CI |
+| `tests/` | **14 automated unit tests** (`test_nwl1_sanity.py` + `test_triton_fused.py` + `test_v3_sanity.py`), run in GitHub Actions CI |
 | `PAPER_REPORT.md`, `LICENSE` | Full technical report and MIT License |

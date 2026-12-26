@@ -1,0 +1,46 @@
+{
+  "YOCO-Medium-13.5M": {
+    "baseline_compiled": {
+      "ms_total": 247.3,
+      "ms_opt": 161.93,
+      "ms_fwd_bwd": 85.37
+    },
+    "batched_bmm_only": {
+      "ms_total": 248.85,
+      "ms_opt": 158.61,
+      "ms_fwd_bwd": 90.24
+    },
+    "triton_only": {
+      "ms_total": 237.82,
+      "ms_opt": 151.65,
+      "ms_fwd_bwd": 86.17
+    },
+    "triton_plus_batched_bmm": {
+      "ms_total": 227.72,
+      "ms_opt": 138.0,
+      "ms_fwd_bwd": 89.72
+    }
+  },
+  "SparseMoE-Large-14.4M": {
+    "baseline_compiled": {
+      "ms_total": 524.2,
+      "ms_opt": 393.21,
+      "ms_fwd_bwd": 130.99
+    },
+    "batched_bmm_only": {
+      "ms_total": 410.86,
+      "ms_opt": 287.03,
+      "ms_fwd_bwd": 123.83
+    },
+    "triton_only": {
+      "ms_total": 458.43,
+      "ms_opt": 337.44,
+      "ms_fwd_bwd": 120.99
+    },
+    "triton_plus_batched_bmm": {
+      "ms_total": 325.87,
+      "ms_opt": 209.89,
+      "ms_fwd_bwd": 115.97
+    }
+  }
+}
