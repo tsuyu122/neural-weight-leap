@@ -234,14 +234,26 @@ def run_v3_single(
 
         if scaler.is_enabled():
             scaler.scale(loss).backward()
-            scaler.unscale_(opt if opt is not None else params)
-            torch.nn.utils.clip_grad_norm_(params, 1.0)
             if opt is not None:
+                scaler.unscale_(opt)
+                torch.nn.utils.clip_grad_norm_(params, 1.0)
                 scaler.step(opt)
                 scaler.update()
             else:
+                inv_scale = 1.0 / max(scaler.get_scale(), 1e-12)
+                for p in params:
+                    if p.grad is not None:
+                        p.grad.mul_(inv_scale)
+                torch.nn.utils.clip_grad_norm_(params, 1.0)
+                has_inf = any(
+                    (p.grad is not None and not torch.isfinite(p.grad).all())
+                    for p in params
+                )
                 scaler.update()
-                _, cos_list = live_nopt.step(lv, use_amp=use_amp)
+                if not has_inf:
+                    _, cos_list = live_nopt.step(lv, use_amp=use_amp)
+                else:
+                    cos_list = []
         else:
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0)

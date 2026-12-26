@@ -39,7 +39,9 @@ def sync():
 
 def load_unseen_text_tokens(tokenizer, seq_len: int = 128, n_train_seqs: int = 320, n_val_seqs: int = 40):
     """Download an unseen public text corpus (Paul Graham / Alice in Wonderland from Project Gutenberg)."""
-    path = "/content/alice_unseen.txt"
+    data_dir = os.environ.get("NWL_DATA_DIR", "data")
+    os.makedirs(data_dir, exist_ok=True)
+    path = os.path.join(data_dir, "alice_unseen.txt")
     if not os.path.exists(path):
         # Project Gutenberg: Alice's Adventures in Wonderland (100% unseen vs FashionMNIST/CIFAR/Shakespeare!)
         url = "https://www.gutenberg.org/files/11/11-0.txt"

@@ -1,17 +1,20 @@
 """
-Hierarchical Neural Optimizer (VeLO-style, ~28k params, Architecture & Scale Agnostic)
-======================================================================================
+Hierarchical Neural Optimizer Modulator (VeLO-style, ~25k params, Architecture & Scale Agnostic)
+================================================================================================
 Two variants sharing the exact same compact two-level hierarchy:
-  1) `NeuralOpt-Pure`: uses ONLY raw gradients, multi-timescale EMAs, RMS, Adam-like
-     ratio, normalized weight, global scale-invariant loss features, and tensor geometry.
-     ZERO AdamW/Muon running underneath — the neural editor IS the optimizer!
+  1) `NeuralOpt-Pure`: computes an Adam-like base direction (`m1 / (rms_v + eps)`) and applies
+     a learned per-tensor FiLM-modulated step scale, weight decay gate, and residual Micro-MLP
+     correction (`weight = 0.25`). No external PyTorch optimizer object is used, though the core
+     update direction is Adam-based rather than learned purely from scratch.
   2) `NeuralOpt-Muon`: adds the Newton-Schulz orthogonalized direction (`u_ns`) for
-     2D/4D hidden matrices so the editor can learn to MATCH OR BEAT Muon+AdamW!
+     2D/4D hidden matrices as the base direction.
 
 Training (2 stages, on SMALL 171k–804k models ONLY):
   - Stage A: Multi-task imitation warm-start against Muon+AdamW (CE + MSE + LM).
-  - Stage B: Differentiable 4-step unrolled meta-training directly on target `val_loss`
-             via `torch.func.functional_call` (no surrogate delta loss!).
+  - Stage B: Differentiable 3-step unrolled meta-training directly on target loss
+             via `torch.func.functional_call`.
+             NOTE (v3 limitation): curvature features in v3 Stage B were fixed placeholders
+             and inner/outer batches shared the probe split; see `src/nwl1.py` for the fixed v4 path.
 """
 
 import math

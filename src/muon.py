@@ -55,6 +55,7 @@ class MuonAdamW(torch.optim.Optimizer):
         adam_betas: Tuple[float, float] = (0.9, 0.95),
         adam_eps: float = 1e-8,
         adam_wd: float = 1e-4,
+        max_aspect_scale: float = 2.0,
     ):
         defaults = dict(
             muon_lr=muon_lr,
@@ -65,6 +66,7 @@ class MuonAdamW(torch.optim.Optimizer):
             adam_betas=adam_betas,
             adam_eps=adam_eps,
             adam_wd=adam_wd,
+            max_aspect_scale=max_aspect_scale,
             use_muon=False,
         )
         super().__init__(param_groups, defaults)
@@ -115,8 +117,10 @@ class MuonAdamW(torch.optim.Optimizer):
                         g_2d = g_nes
 
                     u = zeropower_via_newtonschulz5(g_2d, steps=ns_steps)
-                    # Standard Muon aspect-ratio RMS scaling
-                    scale = max(1.0, g_2d.size(0) / g_2d.size(1)) ** 0.5
+                    # Safe aspect-ratio RMS scaling: clamp for thin matrices (e.g. LoRA 3072x16)
+                    raw_scale = max(1.0, g_2d.size(0) / g_2d.size(1)) ** 0.5
+                    max_scale = group.get("max_aspect_scale", 2.0)
+                    scale = min(raw_scale, max_scale) if max_scale is not None else raw_scale
                     if wd != 0.0:
                         p.mul_(1.0 - lr * wd)
                     p.add_(u.view(orig_shape), alpha=-lr * scale)

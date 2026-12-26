@@ -3,13 +3,13 @@ Multi-Task & Scaled Architectures (Pure Weight-Parameterized: NO BatchNorm buffe
 
 Phase 1 (Small Multi-Task Training Suite):
   1. CompactCNN        (~207k params) — FashionMNIST classification (Cross-Entropy + PPL)
-  2. ConvAutoencoder   (~250k params) — FashionMNIST denoising autoencoder (MSE loss)
-  3. YOCOLanguageModel (~450k params) — TinyShakespeare char LM (Self-Decoder + Cross-Decoder, CE + PPL)
+  2. ConvAutoencoder   (~171k params) — FashionMNIST denoising autoencoder (MSE loss)
+  3. YOCOLanguageModel (~804k params) — TinyShakespeare char LM (Self-Decoder + Cross-Decoder, CE + PPL)
 
 Phase 3/4 (Scaled & Unseen Zero-Shot Generalization Suite):
-  4. WideCNN           (~1.5M params) — Scaled FashionMNIST classifier (7x larger than CompactCNN)
-  5. ResNetTiny        (~2.8M params) — Unseen CIFAR-10 classifier (13x larger, GroupNorm ResNet)
-  6. YOCOLanguageModel (~6.5M params) — Scaled YOCO-Medium LM (15x larger modern decoder-decoder)
+  4. WideCNN           (~1.52M params) — Scaled FashionMNIST classifier (7x larger than CompactCNN)
+  5. ResNetTiny        (~4.02M params) — Unseen CIFAR-10 classifier (19x larger, GroupNorm ResNet)
+  6. YOCOLanguageModel (~13.55M params) — Scaled YOCO-Medium LM (17x larger modern decoder-decoder)
 """
 
 import math
@@ -112,7 +112,7 @@ class ConvAutoencoder(nn.Module):
 
 
 # ==============================================================================
-# 3. Scaled Unseen Vision Model: ResNetTiny (~2.8M params for CIFAR-10)
+# 3. Scaled Unseen Vision Model: ResNetTiny (~4.02M params for CIFAR-10)
 # ==============================================================================
 
 class GNResBlock(nn.Module):
@@ -236,8 +236,8 @@ class YOCOCrossDecoderBlock(nn.Module):
 class YOCOLanguageModel(nn.Module):
     """
     Compact & Scalable YOCO (You Only Cache Once) LM:
-      - Mini-YOCO:   dim=128, n_self=2, n_cross=2, n_heads=4 (~480k params)
-      - YOCO-Medium: dim=384, n_self=4, n_cross=4, n_heads=6 (~6.8M params)
+      - Mini-YOCO:   dim=128, n_self=2, n_cross=2, n_heads=4 (~804k params)
+      - YOCO-Medium: dim=384, n_self=4, n_cross=4, n_heads=6 (~13.55M params)
     """
     def __init__(
         self,
@@ -334,7 +334,7 @@ class WideConvAutoencoder(nn.Module):
 
 
 def build_yoco_large_probe() -> YOCOLanguageModel:
-    """~35M param YOCO-Large model used for Phase 4 scaling curve measurements."""
+    """~44.88M param YOCO-Large model used for Phase 4 scaling curve measurements."""
     return YOCOLanguageModel(
         vocab_size=256, dim=576, n_self=6, n_cross=6, n_heads=9,
         max_seq_len=192, window_size=64,

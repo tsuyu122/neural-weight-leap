@@ -1,0 +1,6 @@
+# Optional dependencies for Qwen2.5-3B 4-bit QLoRA zero-shot scripts
+# (scripts/run_llm_qlora_zeroshot.py and scripts/run_nwl1_qlora_zeroshot.py)
+transformers>=4.45.0
+peft>=0.12.0
+bitsandbytes>=0.43.0
+accelerate>=0.33.0
