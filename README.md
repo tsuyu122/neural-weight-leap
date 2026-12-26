@@ -1,99 +1,118 @@
 # Neural Weight Leap
 
-![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c?logo=pytorch&logoColor=white)
-![GPU](https://img.shields.io/badge/Colab-Tesla%20T4-76b900?logo=nvidia&logoColor=white)
-![Tests](https://img.shields.io/badge/Unit%20Tests-6%2F6%20passing-brightgreen)
-![Editor](https://img.shields.io/badge/Editor%20Size-~25K%20params-blue)
-![Protocol](https://img.shields.io/badge/Benchmarks-3%20seeds%20mean%C2%B1std-informational)
+A small neural network (about 25,000 parameters) that writes the weight updates of a much larger
+network, in place of an optimizer such as AdamW.
 
-**Can a tiny ~25K-parameter neural weight editor — trained only on small proxy tasks (`171K–804K` params) — train `7×–538×` larger models zero-shot across unseen architectures, datasets, and loss functions?**
+It is trained only on three small models (171K to 804K parameters) and then used, frozen, on larger
+models it has never seen (1.0M to 13.5M parameters). This repository holds the code, the trained
+checkpoints, the results and the [technical report](PAPER_REPORT.md) of that experiment.
 
-Yes. This repository contains the complete scientific study (**v2 + v3**), frozen pretrained checkpoints (~107 KB each), 3-seed zero-shot benchmarks up to **13.5M parameters**, an empirical scaling curve from **`207K → 44.9M` (projected to `7B`)**, unit tests, and the full technical report ([`PAPER_REPORT.md`](PAPER_REPORT.md)).
+## Results
 
----
+Best validation loss reached, as mean ± standard deviation over 3 seeds, on a Tesla T4. Every method
+gets the same training time.
 
-## Headline Findings (v3 — 3 Seeds `101, 202, 303`, Zero-Shot)
+| Model and task | Time | AdamW | Muon+AdamW | NeuralOpt-Pure | NeuralOpt-Muon | Muon + Meta-Leap |
+|---|---:|---:|---:|---:|---:|---:|
+| WideCNN 1.5M, FashionMNIST (loss) | 16 s | 0.513 ± 0.006 | **0.299 ± 0.005** | 0.548 ± 0.022 | 0.331 ± 0.005 | 0.307 ± 0.013 |
+| ResNetTiny 4.0M, CIFAR-10 (loss) | 26 s | 2.168 ± 0.006 | **1.495 ± 0.009** | 2.150 ± 0.013 | 1.791 ± 0.044 | 1.554 ± 0.013 |
+| YOCO-Medium 13.5M, TinyShakespeare (loss) | 26 s | 2.487 ± 0.002 | **2.067 ± 0.010** | 2.481 ± 0.002 | 2.351 ± 0.050 | 2.155 ± 0.003 |
+| WideConvAE 1.0M, CIFAR-10 denoising (MSE) | 18 s | 0.157 ± 0.016 | **0.043 ± 0.001** | 0.188 ± 0.018 | 0.075 ± 0.003 | not run |
 
-1. **`NeuralOpt-Pure` (`25,158` params, no `AdamW`/`Muon` underneath) beats `AdamW` in wall-clock time** on both unseen **`ResNetTiny 4.0M` (CIFAR-10)** (`19.43 ± 0.44%` vs `17.46 ± 1.81%`, **4× lower variance**) and **`YOCO-Medium 13.5M` (Shakespeare LM)** (`ppl 11.95` vs `12.02` using **42% fewer backprop steps**).
-2. **`Meta-Leap+Verify` direct post-leap meta-loss** lifted gradient-free jump acceptance from **`0–8%` (v2 imitation)** to **`75.8%` (`WideCNN 1.5M`), `100.0%` (`ResNetTiny 4.0M`), and `50.0%` (`YOCO-Medium 13.5M`)** — average post-leap $\Delta \mathcal{L}_{\text{val}}$ flipped from **`+0.2597` → `-0.0079`**.
-3. **Sub-linear scaling confirmed (`207K → 44.9M` measured):** `NeuralOpt-Pure` ($b = 0.43, R^2 = 0.93$) and `NeuralOpt-Muon` ($b = 0.49, R^2 = 0.91$) grow slower than both `fwd+bwd` ($b = 0.55$) and `Muon` ($b = 0.70$), shrinking projected relative overhead from **`+194–337%` (<1M) down to `+21.4%` at `7B`**.
+Lower is better; the best result of each row is in bold.
 
----
+- **NeuralOpt-Pure** ends slightly ahead of AdamW on ResNetTiny and YOCO-Medium, and behind it on
+  WideCNN and WideConvAE.
+- **NeuralOpt-Muon** ends ahead of AdamW on all four.
+- **Muon+AdamW** has the best result on all four.
+- **Meta-Leap** jumps were accepted 75.8% of the time on WideCNN, 100% on ResNetTiny and 50% on
+  YOCO-Medium.
 
-## Architecture
+Accuracy, perplexity and step counts are in the [report](PAPER_REPORT.md), and the raw data in
+[`results_v3_summary.json`](results_v3/results_v3_summary.json) and
+[`tables_summary.csv`](results_v3/tables_summary.csv).
+
+![Validation loss against training time for each method](results_v3/fig1_v3_zeroshot_wallclock.png)
+
+*Validation loss against training time, 3 seeds.*
+
+## How it works
 
 ```mermaid
 flowchart LR
-    G["12 Global Loss Features\n(Scale-Invariant EMAs, SNR, Gap)"] --> C["TensorController (~25K params)\nRuns ONCE per Tensor"]
-    T["12 Tensor Geometry & Curvature\n(cos ΔW_t·ΔW_{t-1}, fan_in/out, depth)"] --> C
-    C -->|"FiLM (γ, β) + gates"| M["ParamMicroMLP (hidden=16)\nVectorized over Params"]
-    P["Per-Param Features\n(grads/deltas, EMAs, RMS, w_norm)"] --> M
-    M --> U["Direct Weight Update ΔW\n(NeuralOpt) OR K=8 Leap (Meta-Leap)"]
+    G["Loss history<br/>(12 features)"] --> C["Tensor controller<br/>runs once per tensor"]
+    T["Tensor shape and recent updates<br/>(12 features)"] --> C
+    C -->|"FiLM"| M["Small MLP<br/>runs on every parameter"]
+    P["Gradients, recent updates, weights"] --> M
+    M --> U["Weight update"]
 ```
 
-- **Zero hardcoded `tensor_id` embeddings** — seamlessly transfers to any 1D/2D/3D/4D architecture and model size.
-- **Pure-weight target models** (`GroupNorm` / `LayerNorm` / `RMSNorm`, no `BatchNorm` buffers).
-- **Modern baselines:** [`src/muon.py`](src/muon.py) (**Muon** with 5-step Newton-Schulz orthogonalization + **AdamW**) and [`src/models.py`](src/models.py) (**YOCO** decoder-decoder LM sharing a single global KV cache).
+A controller looks at each weight tensor as a whole, and a very small MLP then computes the update of
+each parameter in it. Nothing depends on a specific architecture, so the same checkpoint works on
+other models.
 
----
+There are two ways of using it:
 
-## Zero-Shot Benchmark Summary (`mean ± std`, 3 seeds)
+- **NeuralOpt** replaces the optimizer from the first step. The *Pure* and *Muon* variants are two
+  separately trained checkpoints.
+- **Meta-Leap** runs alongside Muon. Now and then it predicts where the weights would be 8 steps
+  ahead and jumps there without computing gradients. The jump is kept only if the loss goes down.
 
-| Benchmark | `AdamW` | `Muon+AdamW` | `NeuralOpt-Pure` (25K) | `NeuralOpt-Muon` (25K) | `Muon + Meta-Leap` (accept) |
-|---|---:|---:|---:|---:|---:|
-| **`WideCNN 1.5M`** (FMNIST CE, 16s) | `0.513±0.006` (`80.8%`) | **`0.299±0.005` (`89.2%`)** | `0.548±0.022` (`79.5%`) | `0.331±0.005` (`87.9%`) | `0.307±0.013` (`88.7%`, **75.8%**) |
-| **`ResNetTiny 4.0M`** (CIFAR-10 CE, 26s) | `2.168±0.006` (`17.5%`) | **`1.495±0.009` (`45.8%`)** | **`2.150±0.013` (`19.4%`)** | `1.791±0.044` (`36.3%`) | `1.554±0.013` (`44.4%`, **100.0%**) |
-| **`YOCO-Medium 13.5M`** (LM PPL, 26s) | `2.487±0.002` (`12.02`) | **`2.067±0.010` (`7.90`)** | **`2.481±0.002` (`11.95`)** | `2.351±0.050` (`10.51`) | `2.155±0.003` (`8.63`, **50.0%**) |
-| **`WideConvAE 1.0M`** (CIFAR-10 MSE, 18s) | `0.157±0.016` | **`0.043±0.001`** | `0.188±0.018` | `0.075±0.003` | — |
+### Terms
 
-Full raw tables: [`results_v3/results_v3_summary.json`](results_v3/results_v3_summary.json) · [`results_v3/tables_summary.csv`](results_v3/tables_summary.csv).
+| Term | Meaning |
+|---|---|
+| Muon | An optimizer that orthogonalizes the update of each weight matrix. Used here with AdamW for the other weights. |
+| YOCO | "You Only Cache Once", a language model design whose layers share one key-value cache. |
+| FiLM | A way for one network to steer another by scaling and shifting its activations. |
+| Accepted jump | A Meta-Leap jump that lowered the loss and was kept. |
 
----
+## Limitations
 
-## Key Figures (v3, 200 DPI)
+- NeuralOpt-Muon does not beat Muon+AdamW in training time. It runs a Python loop over the tensors,
+  which is slow.
+- The runs last 16 to 26 seconds. Longer training, with warmup and a learning-rate schedule, was not
+  tested.
+- The largest model trained is 13.5M parameters. Speed was measured up to 44.9M, and the figures for
+  larger sizes in the report are extrapolations.
+- Everything was measured on a single Tesla T4.
 
-### Zero-Shot Wall-Clock & Step Efficiency (3-Seed Mean ± Std)
-![Zero-Shot Wall-Clock](results_v3/fig1_v3_zeroshot_wallclock.png)
-![Zero-Shot Step Efficiency](results_v3/fig2_v3_zeroshot_steps.png)
+## Running it
 
-### Scaling Curve (`207K → 44.9M` Measured, Projected to `100M / 1B / 7B`)
-![Scaling Curve](results_v3/fig3_v3_scaling_curve.png)
-
-### Stability vs Scale, Meta-Loss Ablation & Layer Curvature
-![Stability vs Scale](results_v3/fig4_v3_stability_vs_scale.png)
-![Meta-Loss Ablation](results_v3/fig5_v3_metaloss_ablation.png)
-![Layer Curvature](results_v3/fig6_v3_layer_curvature.png)
-
----
-
-## Repository Structure
-
-```text
-neural-weight-leap/
-├── checkpoints/                  # Frozen pretrained ~25K editors (~107 KB each)
-│   ├── neural_opt_pure.pt
-│   ├── neural_opt_muon.pt
-│   └── meta_leap_editor.pt
-├── src/
-│   ├── muon.py                   # Muon (Newton-Schulz) + AdamW hybrid optimizer
-│   ├── models.py                 # CompactCNN, WideCNN, ResNetTiny, ConvAE, WideConvAE, YOCO
-│   ├── editor.py                 # HierarchicalLeapEditor + Stage-B post-leap meta-loss
-│   ├── neural_opt.py             # HierarchicalNeuralOptimizer (2-stage VeLO-style trainer)
-│   └── leap_runner.py            # Multi-task recording & strict wall-clock benchmark engine
-├── tests/test_v3_sanity.py       # 6 unit tests (scale invariance, arbitrary shapes, determinism)
-├── results/                      # v2.0 & v2.1 figures and summaries
-├── results_v3/                   # v3 figures (fig1..fig6), JSON, CSV, progress log
-├── run_v2.py / run_v2_calibrated.py / run_v3.py
-├── PAPER_REPORT.md               # Full scientific technical report
-└── README.md
-```
-
-## Quick Start
+Python 3 with PyTorch 2, torchvision, NumPy and Matplotlib:
 
 ```bash
-# 1. Run automated sanity tests (CPU)
-python -m unittest tests/test_v3_sanity.py -v
-
-# 2. Reproduce full v3 scientific suite (GPU recommended)
-python run_v3.py --data-dir ./data --out-dir ./results_v3 --ckpt-dir ./checkpoints --seeds 101,202,303
+pip install torch torchvision numpy matplotlib
 ```
+
+Run the tests, which work on a CPU:
+
+```bash
+python -m unittest tests/test_v3_sanity.py -v
+```
+
+Run the full experiment, preferably on a GPU. FashionMNIST, CIFAR-10 and TinyShakespeare are
+downloaded automatically:
+
+```bash
+python run_v3.py --data-dir ./data --out-dir ./out --ckpt-dir ./out/checkpoints --seeds 101,202,303
+```
+
+This trains the small networks again and writes to `out/`, so the published results and checkpoints
+stay as they are.
+
+## Files
+
+| Path | Content |
+|---|---|
+| `src/neural_opt.py` | NeuralOpt, the learned optimizer |
+| `src/editor.py` | Meta-Leap, the network that predicts the jumps |
+| `src/leap_runner.py` | Recording of training runs and the timed benchmark |
+| `src/muon.py`, `src/models.py` | Muon and the models used |
+| `run_v3.py` | The full experiment |
+| `run_v2.py` | Dataset loading and shared functions |
+| `checkpoints/` | The three trained networks, about 107 KB each |
+| `results_v3/` | Results and figures |
+| `results/` | Results of preliminary runs |
+| `tests/` | Six unit tests |
+| `PAPER_REPORT.md` | Technical report |
