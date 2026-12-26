@@ -34,6 +34,29 @@ Accuracy, perplexity and step counts are in the [report](PAPER_REPORT.md), and t
 
 *Validation loss against training time, 3 seeds.*
 
+## Zero-Shot Transfer to a 3B LLM (`Qwen2.5-3B`, 4-bit QLoRA)
+
+To test extreme scale transfer without any retraining, we took the same frozen 25K-parameter
+`NeuralOpt-Pure` checkpoint (`107 KB`, trained only on `171K–804K` models) and used it directly to
+fine-tune **`Qwen/Qwen2.5-3B` (3.09B parameters, `123,000×` larger)** via 4-bit NF4 QLoRA (`29.93M`
+trainable LoRA parameters) on an unseen text (*Alice in Wonderland*, 50 steps, Tesla T4):
+
+| Method | Time (`ms/step`) | Val Loss (`start → best`) | Val Perplexity (`start → best`) |
+|---|---:|---:|---:|
+| `AdamW (lr=1e-3)` | `40.1 s` (`801 ms`) | `2.624 → 1.907` | `13.80 → 6.73` |
+| `AdamW (lr=2e-4, standard)` | `37.6 s` (`752 ms`) | `2.624 → 1.953` | `13.80 → 7.05` |
+| **`NeuralOpt-Pure (RAW 1.0×, 25K)`** | `115.0 s` (`2301 ms`) | **`2.624 → 1.997`** | **`13.80 → 7.36`** |
+| `NeuralOpt-Pure (0.1× LoRA)` | `115.7 s` (`2314 ms`) | `2.624 → 2.030` | `13.80 → 7.61` |
+| `Muon+AdamW (lr=5e-3)` | `78.2 s` (`1565 ms`) | `2.624 → 2.624` *(diverged)* | `13.80 → 13.80` |
+| `NeuralOpt-Muon (0.1× LoRA)` | `164.2 s` (`3284 ms`) | `2.624 → 2.624` *(diverged)* | `13.80 → 13.80` |
+
+- `NeuralOpt-Pure` worked out of the box with **zero learning-rate tuning** (`RAW 1.0×` beat `0.1×`)
+  and landed within `0.04` loss of standard `AdamW (lr=2e-4)`.
+- Both Muon variants diverged on thin `rank=16` LoRA matrices (`3072 × 16`) because Muon's
+  aspect-ratio scaling $\sqrt{\text{rows}/\text{cols}} \approx 13.8\times$ overshoots low-rank adapters.
+
+![Zero-shot Qwen2.5-3B QLoRA fine-tuning](results/v3_scientific_proof/fig_qwen3b_qlora_zeroshot.png)
+
 ## Experimental Progression (v1 → v2 → v3)
 
 All results from the three iterations of this project are unified under [`results/`](results/):
@@ -123,6 +146,7 @@ stay as they are.
 | `examples/quickstart_zeroshot.py` | Minimal script loading a frozen checkpoint to train a new model |
 | `checkpoints/` | The three trained editors, about 107 KB each |
 | `results/` | Unified results across `v1_trajectory_editor/`, `v2_imitation_leap/`, `v3_scientific_proof/`, and `unified_summary.json` |
+| `scripts/run_llm_qlora_zeroshot.py` | Zero-shot 4-bit QLoRA fine-tuning test on `Qwen/Qwen2.5-3B` |
 | `scripts/legacy/` | Preliminary v2 experiment scripts |
 | `notebooks/` | Colab notebook (`neural_weight_leap_v3.ipynb`) |
 | `tests/` | Six unit tests (also run in GitHub Actions CI) |

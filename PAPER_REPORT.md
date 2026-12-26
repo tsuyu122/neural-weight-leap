@@ -107,6 +107,13 @@ Zero hardcoded `tensor_id` embeddings are used. All inputs are strictly scale-in
 | `NeuralOpt-Pure` (25k) | `0.1880 ± 0.0180` | `1.207` | `84.3` |
 | `NeuralOpt-Muon` (25k) | **`0.0748 ± 0.0034`** | **`1.078`** | `81.7` |
 
+### 3.5 Extreme Zero-Shot Scale Transfer: `Qwen/Qwen2.5-3B` (3.09B Params, 4-bit QLoRA)
+Using the exact frozen `25,158`-parameter `neural_opt_pure.pt` (`107 KB`, **123,000× smaller** than the base LLM) with zero retraining and zero learning-rate tuning (`RAW 1.0×`), fine-tuning `29.93M` LoRA parameters (`rank=16`) on an unseen book (*Alice in Wonderland*, 50 steps, Tesla T4):
+- `AdamW (lr=1e-3)`: `loss 2.6244 → 1.9068` (`ppl 13.80 → 6.73`, `801 ms/step`)
+- `AdamW (lr=2e-4, standard)`: `loss 2.6244 → 1.9534` (`ppl 13.80 → 7.05`, `752 ms/step`)
+- **`NeuralOpt-Pure (RAW 1.0×)`:** **`loss 2.6244 → 1.9966` (`ppl 13.80 → 7.36`, `2301 ms/step`)** — stable out-of-the-box within `0.043` loss of standard `AdamW (lr=2e-4)`.
+- Both `Muon+AdamW` and `NeuralOpt-Muon` diverged on thin `3072 × 16` LoRA adapters due to Muon's $\sqrt{\text{rows}/\text{cols}} \approx 13.8\times$ aspect-ratio multiplier. Full data in `results/v3_scientific_proof/results_qwen3b_qlora.json`.
+
 ---
 
 ## 4. Scaling Curve (`207k → 44.88M` Measured) & Power-Law Projections (`100M / 1B / 7B`)
