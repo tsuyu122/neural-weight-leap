@@ -358,6 +358,7 @@ class FastLiveNWL1Optimizer:
         use_compile: bool = True,
         use_triton: bool = True,
         use_batched_normuon: bool = True,
+        quant_states: bool = True,
     ):
         self.model = model
         self.editor = editor
@@ -384,6 +385,9 @@ class FastLiveNWL1Optimizer:
             use_triton and HAS_TRITON and (device.type == "cuda")
             and all(p.dtype == torch.float32 and p.is_contiguous() for p in self.params)
         )
+        # FP16 quantized optimizer states (m1, m2, prev_dw, dw_ema, v_slow, accel) save ~43% state VRAM
+        # and eliminate register spilling in Triton Pass-2; master weights `w` and `v` remain FP32!
+        self.state_dtype = torch.float16 if (self.use_triton and quant_states) else torch.float32
         self.loss_tracker = GlobalLossTrackerV4(leap_k=8, total_steps=total_steps)
         self.h_global: Optional[torch.Tensor] = None
         self.h_tensors: Optional[torch.Tensor] = None
@@ -420,8 +424,8 @@ class FastLiveNWL1Optimizer:
         self.states = []
         for m, p in zip(self.meta, self.params):
             self.states.append({
-                "m1": torch.zeros_like(p, dtype=torch.float32),
-                "m2": torch.zeros_like(p, dtype=torch.float32),
+                "m1": torch.zeros_like(p, dtype=self.state_dtype),
+                "m2": torch.zeros_like(p, dtype=self.state_dtype),
                 "v": torch.zeros_like(p, dtype=torch.float32),
                 "row_v": None,
                 "prev_dw": None,
@@ -464,7 +468,9 @@ class FastLiveNWL1Optimizer:
     def step(self, loss_val: float, use_amp: bool = True) -> dict:
         """Apply ONE zero-sync NWL-1 step (full Triton Pass-1 + Batched BMM + Triton Pass-2 on CUDA!)."""
         self.global_step += 1
-        amp_dtype = torch.bfloat16 if (self.device.type == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
+        # Native BF16 Tensor Cores require SM 8.0+ (Ampere+); use FP16 on Turing/Volta (e.g. Tesla T4)
+        has_native_bf16 = (self.device.type == "cuda" and torch.cuda.get_device_capability(self.device)[0] >= 8)
+        amp_dtype = torch.bfloat16 if has_native_bf16 else torch.float16
         amp_on = use_amp and (self.device.type == "cuda")
 
         # ------------------------------------------------------------------
@@ -551,9 +557,14 @@ class FastLiveNWL1Optimizer:
                 for st, nrv in zip(self.states, new_rv_list):
                     st["row_v"] = nrv
 
-            fc1_w, fc1_b = self.editor.micro_fc1.weight, self.editor.micro_fc1.bias
-            fc2_w, fc2_b = self.editor.micro_fc2.weight, self.editor.micro_fc2.bias
-            out_w, out_b = self.editor.micro_out.weight, self.editor.micro_out.bias
+            fc1_w = self.editor.micro_fc1.weight.detach().contiguous()
+            fc1_b = self.editor.micro_fc1.bias.detach().contiguous()
+            fc2_w = self.editor.micro_fc2.weight.detach().contiguous()
+            fc2_b = self.editor.micro_fc2.bias.detach().contiguous()
+            out_w = self.editor.micro_out.weight.detach().reshape(-1).contiguous()
+            out_b = self.editor.micro_out.bias.detach().reshape(-1).contiguous()
+            gamma_all = ctrl["gamma"].contiguous()
+            beta_all = ctrl["beta"].contiguous()
             lr_2d = torch.exp(self.editor.log_lr_2d)
             lr_1d = torch.exp(self.editor.log_lr_1d)
 
@@ -568,7 +579,7 @@ class FastLiveNWL1Optimizer:
                     u_norm = u_norm_list[tid]
                     if u_norm is None:
                         inv_bc2 = inv_bc_list[tid][1]
-                        g_nes = p.grad.detach().float() + st["m2"] * (0.95 * inv_bc2)
+                        g_nes = p.grad.detach().float() + st["m2"].float() * (0.95 * inv_bc2)
                         g_2d = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
                         u_norm, new_rv = normuon_direction(g_2d, st["row_v"], beta2=0.95, steps=self.ns_steps)
                         st["row_v"] = new_rv
@@ -586,10 +597,10 @@ class FastLiveNWL1Optimizer:
                 has_prev = st["prev_dw"] is not None
                 if not has_prev:
                     n_el = p.numel()
-                    st["prev_dw"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
-                    st["dw_ema"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
-                    st["v_slow"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
-                    st["accel"] = torch.empty(n_el, dtype=torch.float32, device=self.device)
+                    st["prev_dw"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
+                    st["dw_ema"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
+                    st["v_slow"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
+                    st["accel"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
                 else:
                     any_has_prev = True
 
@@ -600,7 +611,7 @@ class FastLiveNWL1Optimizer:
                     st["prev_dw"], st["dw_ema"], st["v_slow"], st["accel"],
                     self._p2_cos_stats[tid],
                     fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
-                    ctrl["gamma"][tid], ctrl["beta"][tid],
+                    gamma_all[tid], beta_all[tid],
                     ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
                     base_lr, self.shape_scales_t[tid],
                     inv_g_all[tid], w_rms_all[tid], inv_u,
@@ -816,7 +827,7 @@ class FastLiveNWL1Optimizer:
                 deltas.append(None)
                 continue
             n_active += 1
-            curved = st["v_slow"] + a_l * st["accel"]
+            curved = st["v_slow"].float() + a_l * st["accel"].float()
             d = (curved * (c_l * s_l)).view_as(p).to(p.dtype)
             deltas.append(d)
         if n_active == 0:

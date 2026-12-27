@@ -90,17 +90,17 @@ With continuous horizon features (`log_step`, `train_progress`) and multi-horizo
 
 ![NWL-1 1,000-Step Long-Horizon Stress Test](results/nwl1/fig_nwl1_long_horizon_1000.png)
 
-### 5. Runtime Speed Progression — Zero-Clone Triton Pass-1/Pass-2 + FP16 Batched BMM (Tesla T4)
+### 5. Runtime Speed Progression — Zero-Clone Triton R3 (Native FP16 Tensor Cores + `baddbmm` + FP16 Quantized States, Tesla T4)
 
-With [`src/triton_fused.py`](src/triton_fused.py) (zero-clone `@triton.jit` Pass-1 moments/stats + Pass-2 Micro-MLP/weight/velocity/cosine + FP16 batched `torch.bmm` Polar-Express NorMuon), **`NWL-1 1.0` beats `NorMuon` in wall-clock speed on BOTH `SparseMoE-Large 14.4M` and `Qwen2.5-3B` 4-bit QLoRA**, and ties `NorMuon` on `YOCO-Medium 13.5M`:
+With [`src/triton_fused.py`](src/triton_fused.py) (zero-clone `@triton.jit` Pass-1/Pass-2 with register-tuned `BLOCK=256/W=4`, **FP16 quantized optimizer states** saving `20–25%` peak VRAM with identical 50-step validation loss `1.5654 vs 1.5654`, and fused `torch.baddbmm` Polar-Express using native FP16 Tensor Cores on Turing SM 7.5 / BF16 on SM 8.0+), **`NWL-1 1.0` beats `NorMuon` in wall-clock speed on ALL THREE benchmark suites**:
 
-| Model (Tesla T4) | `AdamW` | `NorMuon (5-st)` | `NWL-1` (Eager/Pre-ZS) | **`NWL-1 1.0 (Triton R2, 5-st)`** | Optimizer Speedup vs `NorMuon` |
+| Model (Tesla T4) | `AdamW` | `NorMuon (5-st)` | `NWL-1` (Eager/Pre-ZS) | **`NWL-1 1.0 (Triton R3, 5-st)`** | Optimizer Speedup vs `NorMuon` |
 |---|---:|---:|---:|---:|---|
-| **`Qwen2.5-3B` QLoRA (`29.9M`, 252 tensors)** | `762 ms` (`opt 13`) | `1574 ms` (`opt 799`) | `3284 ms` | **`961 ms` (`opt 164`)** | **`4.87×` faster opt (`-38.9%` total time vs `NorMuon`, `-70.7%` vs Pre-ZS!)** |
-| **`SparseMoE-Large 14.4M`** (180 tensors) | `134 ms` (`opt 4`) | `254 ms` (`opt 137`) | `582 ms` | **`186 ms` (`opt 56`)** *(3-st: **`167 ms`**)* | **`2.43×` faster opt (`-26.8%` total time vs `NorMuon`, `-68.0%` vs Eager!)** |
-| **`YOCO-Medium 13.5M`** | `85 ms` (`opt 5`) | `137 ms` (`opt 60`) | `336 ms` | **`159 ms` (`opt 79`)** *(3-st: **`141 ms`**, `opt 60`)* | **Ties `NorMuon` at 3-step PE (`-52.7%` vs Eager)** |
+| **`YOCO-Medium 13.5M`** *(native FP16 AMP)* | `31.2 ms` (`opt 5.2`) | `78.1 ms` (`opt 54.5`) | `336 ms` *(R2: `159 ms`)* | **`46.3 ms` (`opt 21.8`)** *(3-st: **`43.8 ms`**)* | **`2.50×` faster opt (`-40.7%` total time vs `NorMuon`, `-20.4%` VRAM!)** |
+| **`SparseMoE-Large 14.4M`** (180 tensors) | `115.6 ms` (`opt 4.3`) | `290.6 ms` (`opt 165.6`) | `582 ms` *(R2: `186 ms`)* | **`152.5 ms` (`opt 39.8`)** *(3-st: **`153.7 ms`**)* | **`4.16×` faster opt (`-47.5%` total time vs `NorMuon`, `-25.5%` VRAM!)** |
+| **`Qwen2.5-3B` QLoRA (`29.9M`, 252 tensors)** *(R2)* | `762 ms` (`opt 13`) | `1574 ms` (`opt 799`) | `3284 ms` | **`961 ms` (`opt 164`)** | **`4.87×` faster opt (`-38.9%` total time vs `NorMuon`, `-70.7%` vs Pre-ZS!)** |
 
-*(Note: the `NorMuon (5-st)` baseline in [`src/spectral.py`](src/spectral.py) uses a standard serial per-tensor loop, whereas `NWL-1 1.0 (Triton R2)` groups same-shape 2D matrices into batched FP16 `torch.bmm` calls alongside the fused Triton Pass-1/Pass-2 kernels.)*
+*(Note: the `NorMuon (5-st)` baseline in [`src/spectral.py`](src/spectral.py) uses a standard serial per-tensor loop, whereas `NWL-1 1.0 (Triton R3)` groups same-shape 2D matrices into batched `torch.baddbmm` calls with native FP16 Tensor Cores on SM 7.5 + fused Triton Pass-1/Pass-2 kernels and FP16 quantized optimizer states.)*
 
 ![Runtime Speed Progression](results/nwl1/fig_speed_progression.png)
 

@@ -6,7 +6,9 @@
     "NWL-1 (Eager)": 336.4,
     "NWL-1 (Compiled)": 243.9,
     "NWL-1 1.0 (Triton R2, 5-st)": 159.1,
-    "NWL-1 1.0 (Triton R2, 3-st)": 140.9
+    "NWL-1 1.0 (Triton R2, 3-st)": 140.9,
+    "NWL-1 1.0 (Triton R3 FP16-TC+States, 5-st)": 46.3,
+    "NWL-1 1.0 (Triton R3 FP16-TC+States, 3-st)": 43.8
   },
   "sparse_moe_large_14_4m_ms_per_step": {
     "AdamW": 133.5,
@@ -14,7 +16,9 @@
     "NWL-1 (Eager)": 581.6,
     "NWL-1 (Compiled)": 524.2,
     "NWL-1 1.0 (Triton R2, 5-st)": 186.3,
-    "NWL-1 1.0 (Triton R2, 3-st)": 166.8
+    "NWL-1 1.0 (Triton R2, 3-st)": 166.8,
+    "NWL-1 1.0 (Triton R3 FP16-TC+States, 5-st)": 152.5,
+    "NWL-1 1.0 (Triton R3 FP16-TC+States, 3-st)": 153.7
   },
   "qwen25_3b_qlora_29_9m_ms_per_step": {
     "AdamW": 762.1,
