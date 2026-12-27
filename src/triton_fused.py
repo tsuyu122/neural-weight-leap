@@ -402,3 +402,338 @@ def triton_fused_pass2_micro_update(
         BLOCK=BLOCK, num_warps=num_warps,
     )
     return True
+
+
+# ==============================================================================
+# 3. Round 4: Single-Launch Multi-Tensor Flat-Buffer Triton Kernels!
+#    Replaces 180-252 per-tensor kernel launches with ONE global Pass-1 launch
+#    and ONE global Pass-2 launch (2.41x faster on SparseMoE, ~2.4e-7 parity!).
+# ==============================================================================
+
+def build_flat_block_map(
+    params: List[torch.Tensor],
+    block_size: int,
+    device: torch.device,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, int]:
+    """Precompute static (tid, local_offset, flat_offset) per Triton program block."""
+    tids, locs, flts, numels = [], [], [], []
+    flt_off = 0
+    for tid, p in enumerate(params):
+        n = p.numel()
+        numels.append(n)
+        n_blk = (n + block_size - 1) // block_size
+        for b in range(n_blk):
+            tids.append(tid)
+            locs.append(b * block_size)
+            flts.append(flt_off + b * block_size)
+        flt_off += n
+    return (
+        torch.tensor(tids, dtype=torch.int32, device=device),
+        torch.tensor(locs, dtype=torch.int32, device=device),
+        torch.tensor(flts, dtype=torch.int32, device=device),
+        torch.tensor(numels, dtype=torch.int32, device=device),
+        flt_off,
+    )
+
+
+if HAS_TRITON:
+    @triton.jit
+    def _triton_flat_pass1_kernel(
+        block_tid_ptr, block_loc_ptr, block_flt_ptr, tensor_n_ptr,
+        w_ptrs_ptr, g_ptrs_ptr,
+        flat_m1_ptr, flat_m2_ptr, flat_v_ptr,
+        stats_ptr,       # [n_t, 5] fp32
+        inv_bc1_ptr,     # [n_t] fp32
+        b1, b2,
+        STATE_FP16: tl.constexpr,
+        BLOCK: tl.constexpr,
+    ):
+        bid = tl.program_id(0)
+        tid = tl.load(block_tid_ptr + bid)
+        g_addr = tl.load(g_ptrs_ptr + tid)
+        if g_addr == 0:
+            return
+
+        loc = tl.load(block_loc_ptr + bid)
+        flt = tl.load(block_flt_ptr + bid)
+        N_t = tl.load(tensor_n_ptr + tid)
+        w_addr = tl.load(w_ptrs_ptr + tid)
+        inv_bc1 = tl.load(inv_bc1_ptr + tid)
+
+        w_base = w_addr.to(tl.pointer_type(tl.float32))
+        g_base = g_addr.to(tl.pointer_type(tl.float32))
+
+        ar = tl.arange(0, BLOCK)
+        loc_offs = loc + ar
+        flt_offs = flt + ar
+        mask = loc_offs < N_t
+
+        w = tl.load(w_base + loc_offs, mask=mask, other=0.0).to(tl.float32)
+        g = tl.load(g_base + loc_offs, mask=mask, other=0.0).to(tl.float32)
+        m1 = tl.load(flat_m1_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+        m2 = tl.load(flat_m2_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+        v = tl.load(flat_v_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+
+        m1 = m1 * b1 + g * (1.0 - b1)
+        m2 = m2 * 0.95 + g * 0.05
+        v = v * b2 + g * g * (1.0 - b2)
+
+        if STATE_FP16:
+            tl.store(flat_m1_ptr + flt_offs, m1.to(tl.float16), mask=mask)
+            tl.store(flat_m2_ptr + flt_offs, m2.to(tl.float16), mask=mask)
+        else:
+            tl.store(flat_m1_ptr + flt_offs, m1, mask=mask)
+            tl.store(flat_m2_ptr + flt_offs, m2, mask=mask)
+        tl.store(flat_v_ptr + flt_offs, v, mask=mask)
+
+        m1_bc = m1 * inv_bc1
+        abs_g = tl.abs(g)
+        gz = tl.where(mask & (abs_g <= 1e-12), 1.0, 0.0)
+
+        s_base = stats_ptr + tid * 5
+        tl.atomic_add(s_base + 0, tl.sum(w * w, axis=0))
+        tl.atomic_add(s_base + 1, tl.sum(g * g, axis=0))
+        tl.atomic_add(s_base + 2, tl.sum(m1_bc * m1_bc, axis=0))
+        tl.atomic_max(s_base + 3, tl.max(tl.where(mask, abs_g, 0.0), axis=0))
+        tl.atomic_add(s_base + 4, tl.sum(gz, axis=0))
+
+
+    @triton.jit
+    def _triton_flat_pass2_kernel(
+        block_tid_ptr, block_loc_ptr, block_flt_ptr, tensor_n_ptr,
+        w_ptrs_ptr, g_ptrs_ptr, u_ptrs_ptr,
+        flat_m1_ptr, flat_m2_ptr, flat_v_ptr,
+        flat_pdw_ptr, flat_dema_ptr, flat_vs_ptr, flat_acc_ptr,
+        cos_stats_ptr,   # [n_t, 5] fp32
+        fc1_w_ptr, fc1_b_ptr, fc2_w_ptr, fc2_b_ptr, out_w_ptr, out_b_ptr,
+        gamma_all_ptr, beta_all_ptr,     # [n_t, 12]
+        g_base_all_ptr, g_wd_all_ptr, step_mult_all_ptr,
+        lr_2d_ptr, lr_1d_ptr, shape_scales_ptr,
+        inv_g_all_ptr, w_rms_all_ptr, inv_u_all_ptr,
+        inv_bc1_ptr, inv_bc2_ptr, inv_bcv_ptr,
+        HAS_PREV: tl.constexpr,
+        STATE_FP16: tl.constexpr,
+        U_FP16: tl.constexpr,
+        BLOCK: tl.constexpr,
+    ):
+        bid = tl.program_id(0)
+        tid = tl.load(block_tid_ptr + bid)
+        g_addr = tl.load(g_ptrs_ptr + tid)
+        if g_addr == 0:
+            return
+
+        loc = tl.load(block_loc_ptr + bid)
+        flt = tl.load(block_flt_ptr + bid)
+        N_t = tl.load(tensor_n_ptr + tid)
+        w_addr = tl.load(w_ptrs_ptr + tid)
+        u_addr = tl.load(u_ptrs_ptr + tid)
+
+        w_base = w_addr.to(tl.pointer_type(tl.float32))
+        g_base = g_addr.to(tl.pointer_type(tl.float32))
+
+        ar = tl.arange(0, BLOCK)
+        loc_offs = loc + ar
+        flt_offs = flt + ar
+        mask = loc_offs < N_t
+
+        inv_g = tl.load(inv_g_all_ptr + tid)
+        w_rms = tl.load(w_rms_all_ptr + tid)
+        g_b = tl.load(g_base_all_ptr + tid)
+        g_wd = tl.load(g_wd_all_ptr + tid)
+        step_mult = tl.load(step_mult_all_ptr + tid)
+        shape_scale = tl.load(shape_scales_ptr + tid)
+        inv_bc1 = tl.load(inv_bc1_ptr + tid)
+        inv_bc2 = tl.load(inv_bc2_ptr + tid)
+        inv_bcv = tl.load(inv_bcv_ptr + tid)
+        out_b = tl.load(out_b_ptr)
+
+        w = tl.load(w_base + loc_offs, mask=mask, other=0.0).to(tl.float32)
+        g = tl.load(g_base + loc_offs, mask=mask, other=0.0).to(tl.float32)
+        m1 = tl.load(flat_m1_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32) * inv_bc1
+        m2 = tl.load(flat_m2_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32) * inv_bc2
+        v = tl.load(flat_v_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32) * inv_bcv
+        rms = tl.sqrt(v + 1e-12)
+        adam_dir = tl.minimum(tl.maximum(m1 / (rms + 1e-6), -5.0), 5.0)
+
+        if u_addr != 0:
+            inv_u = tl.load(inv_u_all_ptr + tid)
+            if U_FP16:
+                u_base = u_addr.to(tl.pointer_type(tl.float16))
+            else:
+                u_base = u_addr.to(tl.pointer_type(tl.bfloat16))
+            u_raw = tl.load(u_base + loc_offs, mask=mask, other=0.0).to(tl.float32)
+            u_f = tl.minimum(tl.maximum(u_raw * inv_u, -5.0), 5.0)
+            base_dir = u_raw
+            base_lr = tl.load(lr_2d_ptr)
+        else:
+            u_f = adam_dir
+            base_dir = adam_dir
+            base_lr = tl.load(lr_1d_ptr)
+
+        gs = g * inv_g
+        m1s = m1 * inv_g
+        m2s = m2 * inv_g
+        f0 = tl.log(gs + tl.sqrt(gs * gs + 1.0))
+        f1 = tl.log(m1s + tl.sqrt(m1s * m1s + 1.0))
+        f2 = tl.log(m2s + tl.sqrt(m2s * m2s + 1.0))
+        f3 = tl.minimum(tl.maximum(tl.log(rms * inv_g + 1e-4) * (0.4342944819 / 3.0), -2.0), 2.0)
+        f4 = adam_dir
+        f5 = tl.minimum(tl.maximum(w / (w_rms + 1e-6), -5.0), 5.0)
+        t_in = tl.minimum(tl.maximum(gs * 5.0, -10.0), 10.0)
+        e2 = tl.exp(2.0 * t_in)
+        f6 = (e2 - 1.0) / (e2 + 1.0)
+        f7 = u_f
+
+        gamma_ptr = gamma_all_ptr + tid * 12
+        beta_ptr = beta_all_ptr + tid * 12
+
+        corr = tl.full((BLOCK,), out_b, dtype=tl.float32)
+        h1_0 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_1 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_2 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_3 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_4 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_5 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_6 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_7 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_8 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_9 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_10 = tl.zeros((BLOCK,), dtype=tl.float32)
+        h1_11 = tl.zeros((BLOCK,), dtype=tl.float32)
+
+        for j in tl.static_range(12):
+            base_j = j * 8
+            acc = tl.load(fc1_b_ptr + j)
+            acc += tl.load(fc1_w_ptr + base_j + 0) * f0
+            acc += tl.load(fc1_w_ptr + base_j + 1) * f1
+            acc += tl.load(fc1_w_ptr + base_j + 2) * f2
+            acc += tl.load(fc1_w_ptr + base_j + 3) * f3
+            acc += tl.load(fc1_w_ptr + base_j + 4) * f4
+            acc += tl.load(fc1_w_ptr + base_j + 5) * f5
+            acc += tl.load(fc1_w_ptr + base_j + 6) * f6
+            acc += tl.load(fc1_w_ptr + base_j + 7) * f7
+            acc = acc * tl.load(gamma_ptr + j) + tl.load(beta_ptr + j)
+            val = acc * tl.sigmoid(acc)
+            if j == 0: h1_0 = val
+            if j == 1: h1_1 = val
+            if j == 2: h1_2 = val
+            if j == 3: h1_3 = val
+            if j == 4: h1_4 = val
+            if j == 5: h1_5 = val
+            if j == 6: h1_6 = val
+            if j == 7: h1_7 = val
+            if j == 8: h1_8 = val
+            if j == 9: h1_9 = val
+            if j == 10: h1_10 = val
+            if j == 11: h1_11 = val
+
+        for k in tl.static_range(12):
+            base_k = k * 12
+            acc2 = tl.load(fc2_b_ptr + k)
+            acc2 += tl.load(fc2_w_ptr + base_k + 0) * h1_0
+            acc2 += tl.load(fc2_w_ptr + base_k + 1) * h1_1
+            acc2 += tl.load(fc2_w_ptr + base_k + 2) * h1_2
+            acc2 += tl.load(fc2_w_ptr + base_k + 3) * h1_3
+            acc2 += tl.load(fc2_w_ptr + base_k + 4) * h1_4
+            acc2 += tl.load(fc2_w_ptr + base_k + 5) * h1_5
+            acc2 += tl.load(fc2_w_ptr + base_k + 6) * h1_6
+            acc2 += tl.load(fc2_w_ptr + base_k + 7) * h1_7
+            acc2 += tl.load(fc2_w_ptr + base_k + 8) * h1_8
+            acc2 += tl.load(fc2_w_ptr + base_k + 9) * h1_9
+            acc2 += tl.load(fc2_w_ptr + base_k + 10) * h1_10
+            acc2 += tl.load(fc2_w_ptr + base_k + 11) * h1_11
+            res = h1_0 if k == 0 else (h1_1 if k == 1 else (h1_2 if k == 2 else (h1_3 if k == 3 else (
+                  h1_4 if k == 4 else (h1_5 if k == 5 else (h1_6 if k == 6 else (h1_7 if k == 7 else (
+                  h1_8 if k == 8 else (h1_9 if k == 9 else (h1_10 if k == 10 else h1_11))))))))))
+            z = acc2 + res
+            corr += tl.load(out_w_ptr + k) * (z * tl.sigmoid(z))
+
+        dw = -base_lr * shape_scale * step_mult * (g_b * base_dir + 0.25 * corr) - g_wd * base_lr * w
+        dw = tl.where(mask & (dw == dw), dw, 0.0)
+        dw = tl.minimum(tl.maximum(dw, -1e4), 1e4)
+
+        tl.store(w_base + loc_offs, w + dw, mask=mask)
+        c_base = cos_stats_ptr + tid * 5
+        tl.atomic_add(c_base + 0, tl.sum(dw * dw, axis=0))
+
+        if HAS_PREV:
+            pdw = tl.load(flat_pdw_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+            dema = tl.load(flat_dema_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+            vs = tl.load(flat_vs_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+            tl.atomic_add(c_base + 1, tl.sum(dw * pdw, axis=0))
+            tl.atomic_add(c_base + 2, tl.sum(pdw * pdw, axis=0))
+            tl.atomic_add(c_base + 3, tl.sum(dw * dema, axis=0))
+            tl.atomic_add(c_base + 4, tl.sum(dema * dema, axis=0))
+            new_acc = dw - pdw
+            new_dema = 0.85 * dema + 0.15 * dw
+            new_vs = 0.94 * vs + 0.06 * dw
+        else:
+            new_acc = tl.zeros((BLOCK,), dtype=tl.float32)
+            new_dema = dw
+            new_vs = dw
+
+        if STATE_FP16:
+            tl.store(flat_acc_ptr + flt_offs, new_acc.to(tl.float16), mask=mask)
+            tl.store(flat_dema_ptr + flt_offs, new_dema.to(tl.float16), mask=mask)
+            tl.store(flat_vs_ptr + flt_offs, new_vs.to(tl.float16), mask=mask)
+            tl.store(flat_pdw_ptr + flt_offs, dw.to(tl.float16), mask=mask)
+        else:
+            tl.store(flat_acc_ptr + flt_offs, new_acc, mask=mask)
+            tl.store(flat_dema_ptr + flt_offs, new_dema, mask=mask)
+            tl.store(flat_vs_ptr + flt_offs, new_vs, mask=mask)
+            tl.store(flat_pdw_ptr + flt_offs, dw, mask=mask)
+
+
+@torch.no_grad()
+def triton_flat_pass1_moments_stats(
+    b1_tid: torch.Tensor, b1_loc: torch.Tensor, b1_flt: torch.Tensor, t_numels: torch.Tensor,
+    w_ptrs: torch.Tensor, g_ptrs: torch.Tensor,
+    flat_m1: torch.Tensor, flat_m2: torch.Tensor, flat_v: torch.Tensor,
+    stats_out: torch.Tensor, inv_bc1_t: torch.Tensor,
+    b1: float, b2: float,
+) -> bool:
+    if not (HAS_TRITON and flat_m1.is_cuda):
+        return False
+    state_fp16 = (flat_m1.dtype == torch.float16)
+    _triton_flat_pass1_kernel[(b1_tid.numel(),)](
+        b1_tid, b1_loc, b1_flt, t_numels, w_ptrs, g_ptrs,
+        flat_m1, flat_m2, flat_v, stats_out, inv_bc1_t,
+        b1, b2, STATE_FP16=state_fp16, BLOCK=1024, num_warps=4,
+    )
+    return True
+
+
+@torch.no_grad()
+def triton_flat_pass2_micro_update(
+    b2_tid: torch.Tensor, b2_loc: torch.Tensor, b2_flt: torch.Tensor, t_numels: torch.Tensor,
+    w_ptrs: torch.Tensor, g_ptrs: torch.Tensor, u_ptrs: torch.Tensor,
+    flat_m1: torch.Tensor, flat_m2: torch.Tensor, flat_v: torch.Tensor,
+    flat_pdw: torch.Tensor, flat_dema: torch.Tensor, flat_vs: torch.Tensor, flat_acc: torch.Tensor,
+    cos_stats_out: torch.Tensor,
+    fc1_w: torch.Tensor, fc1_b: torch.Tensor,
+    fc2_w: torch.Tensor, fc2_b: torch.Tensor,
+    out_w: torch.Tensor, out_b: torch.Tensor,
+    gamma_all: torch.Tensor, beta_all: torch.Tensor,
+    g_base_all: torch.Tensor, g_wd_all: torch.Tensor, step_mult_all: torch.Tensor,
+    lr_2d: torch.Tensor, lr_1d: torch.Tensor, shape_scales: torch.Tensor,
+    inv_g_all: torch.Tensor, w_rms_all: torch.Tensor, inv_u_all: torch.Tensor,
+    inv_bc1_t: torch.Tensor, inv_bc2_t: torch.Tensor, inv_bcv_t: torch.Tensor,
+    has_prev: bool, u_fp16: bool,
+) -> bool:
+    if not (HAS_TRITON and flat_m1.is_cuda):
+        return False
+    state_fp16 = (flat_pdw.dtype == torch.float16)
+    blk = 256 if state_fp16 else 512
+    warps = 4 if state_fp16 else 8
+    _triton_flat_pass2_kernel[(b2_tid.numel(),)](
+        b2_tid, b2_loc, b2_flt, t_numels, w_ptrs, g_ptrs, u_ptrs,
+        flat_m1, flat_m2, flat_v, flat_pdw, flat_dema, flat_vs, flat_acc,
+        cos_stats_out,
+        fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
+        gamma_all, beta_all, g_base_all, g_wd_all, step_mult_all,
+        lr_2d, lr_1d, shape_scales, inv_g_all, w_rms_all, inv_u_all,
+        inv_bc1_t, inv_bc2_t, inv_bcv_t,
+        HAS_PREV=has_prev, STATE_FP16=state_fp16, U_FP16=u_fp16,
+        BLOCK=blk, num_warps=warps,
+    )
+    return True

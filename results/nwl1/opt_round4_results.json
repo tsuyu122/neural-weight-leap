@@ -1,0 +1,120 @@
+{
+  "gpu": "Tesla T4",
+  "benchmarks": {
+    "YOCO-Medium-13.5M": {
+      "AdamW": {
+        "total_ms": 29.45,
+        "fwd_bwd_ms": 24.43,
+        "opt_ms": 5.03,
+        "peak_vram_mb": 525.0
+      },
+      "NorMuon_5st": {
+        "total_ms": 76.86,
+        "fwd_bwd_ms": 23.27,
+        "opt_ms": 53.6,
+        "peak_vram_mb": 475.5
+      },
+      "NWL1_R4_FP16_5st": {
+        "total_ms": 45.17,
+        "fwd_bwd_ms": 23.88,
+        "opt_ms": 21.29,
+        "peak_vram_mb": 629.0
+      },
+      "NWL1_R4_FP16_3st": {
+        "total_ms": 41.2,
+        "fwd_bwd_ms": 23.07,
+        "opt_ms": 18.13,
+        "peak_vram_mb": 629.3
+      }
+    },
+    "SparseMoE-Large-14.4M": {
+      "AdamW": {
+        "total_ms": 113.0,
+        "fwd_bwd_ms": 109.12,
+        "opt_ms": 3.88,
+        "peak_vram_mb": 212.8
+      },
+      "NorMuon_5st": {
+        "total_ms": 279.15,
+        "fwd_bwd_ms": 122.39,
+        "opt_ms": 156.76,
+        "peak_vram_mb": 182.2
+      },
+      "NWL1_R4_FP16_5st": {
+        "total_ms": 131.49,
+        "fwd_bwd_ms": 109.21,
+        "opt_ms": 22.28,
+        "peak_vram_mb": 278.6
+      },
+      "NWL1_R4_FP16_3st": {
+        "total_ms": 155.29,
+        "fwd_bwd_ms": 129.9,
+        "opt_ms": 25.39,
+        "peak_vram_mb": 278.6
+      }
+    },
+    "Qwen25-3B-LoRA-504tensors": {
+      "AdamW": {
+        "opt_ms": 10.2,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      },
+      "NorMuon_5st": {
+        "opt_ms": 785.74,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      },
+      "NWL1_R4_FP16_5st": {
+        "opt_ms": 66.9,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      }
+    }
+  },
+  "phase_breakdown_r4": {
+    "YOCO-Medium-13.5M": {
+      "1. Triton Flat Pass-1 (1 launch)": {
+        "ms": 1.77,
+        "pct": 8.2
+      },
+      "2. Vectorized Stats + Sync": {
+        "ms": 0.79,
+        "pct": 3.7
+      },
+      "3. Cross-Layer Controller (GRU+Attn)": {
+        "ms": 1.29,
+        "pct": 6.0
+      },
+      "4. FP16 baddbmm Polar-Express": {
+        "ms": 10.71,
+        "pct": 49.8
+      },
+      "5. Triton Flat Pass-2 (1 launch)": {
+        "ms": 6.97,
+        "pct": 32.4
+      }
+    },
+    "SparseMoE-Large-14.4M": {
+      "1. Triton Flat Pass-1 (1 launch)": {
+        "ms": 1.72,
+        "pct": 7.9
+      },
+      "2. Vectorized Stats + Sync": {
+        "ms": 0.8,
+        "pct": 3.7
+      },
+      "3. Cross-Layer Controller (GRU+Attn)": {
+        "ms": 1.4,
+        "pct": 6.4
+      },
+      "4. FP16 baddbmm Polar-Express": {
+        "ms": 12.81,
+        "pct": 58.6
+      },
+      "5. Triton Flat Pass-2 (1 launch)": {
+        "ms": 5.12,
+        "pct": 23.4
+      }
+    }
+  }
+}

@@ -29,6 +29,9 @@ from src.spectral import normuon_direction, safe_aspect_scale
 from src.triton_fused import (
     HAS_TRITON,
     batched_normuon_directions,
+    build_flat_block_map,
+    triton_flat_pass1_moments_stats,
+    triton_flat_pass2_micro_update,
     triton_fused_pass1_moments_stats,
     triton_fused_pass2_micro_update,
 )
@@ -382,7 +385,7 @@ class FastLiveNWL1Optimizer:
         self.params = [p for p in model.parameters() if p.requires_grad]
         # Triton Pass-2 operates in-place on contiguous FP32 weights; fall back cleanly for native BF16/FP16 params
         self.use_triton = (
-            use_triton and HAS_TRITON and (device.type == "cuda")
+            use_triton and use_batched_normuon and HAS_TRITON and (device.type == "cuda")
             and all(p.dtype == torch.float32 and p.is_contiguous() for p in self.params)
         )
         # FP16 quantized optimizer states (m1, m2, prev_dw, dw_ema, v_slow, accel) save ~43% state VRAM
@@ -422,21 +425,58 @@ class FastLiveNWL1Optimizer:
         self.static_meta_t = torch.tensor(static_rows, dtype=torch.float32, device=device)
 
         self.states = []
-        for m, p in zip(self.meta, self.params):
-            self.states.append({
-                "m1": torch.zeros_like(p, dtype=self.state_dtype),
-                "m2": torch.zeros_like(p, dtype=self.state_dtype),
-                "v": torch.zeros_like(p, dtype=torch.float32),
-                "row_v": None,
-                "prev_dw": None,
-                "dw_ema": None,
-                "v_slow": None,
-                "accel": None,
-                "cos_prev": torch.zeros((), dtype=torch.float32, device=device),
-                "cos_ema": torch.zeros((), dtype=torch.float32, device=device),
-                "prev_dw_rms": torch.zeros((), dtype=torch.float32, device=device),
-                "step": 0,
-            })
+        self._has_prev_step = False
+        if self.use_triton:
+            # Round 4: Single-launch multi-tensor flat-buffer Triton states (zero-copy views per tensor!)
+            p2_blk = 256 if (self.state_dtype == torch.float16) else 512
+            self._b1_tid, self._b1_loc, self._b1_flt, self._t_numels, tot_el = build_flat_block_map(
+                self.params, 1024, device
+            )
+            self._b2_tid, self._b2_loc, self._b2_flt, _, _ = build_flat_block_map(
+                self.params, p2_blk, device
+            )
+            self._w_ptrs = torch.tensor([p.data_ptr() for p in self.params], dtype=torch.int64, device=device)
+            self._flat_m1 = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            self._flat_m2 = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            self._flat_v = torch.zeros(tot_el, dtype=torch.float32, device=device)
+            self._flat_pdw = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            self._flat_dema = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            self._flat_vs = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            self._flat_acc = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            off = 0
+            for p in self.params:
+                n = p.numel()
+                self.states.append({
+                    "m1": self._flat_m1[off:off + n].view_as(p),
+                    "m2": self._flat_m2[off:off + n].view_as(p),
+                    "v": self._flat_v[off:off + n].view_as(p),
+                    "row_v": None,
+                    "prev_dw": self._flat_pdw[off:off + n],
+                    "dw_ema": self._flat_dema[off:off + n],
+                    "v_slow": self._flat_vs[off:off + n],
+                    "accel": self._flat_acc[off:off + n],
+                    "cos_prev": torch.zeros((), dtype=torch.float32, device=device),
+                    "cos_ema": torch.zeros((), dtype=torch.float32, device=device),
+                    "prev_dw_rms": torch.zeros((), dtype=torch.float32, device=device),
+                    "step": 0,
+                })
+                off += n
+        else:
+            for m, p in zip(self.meta, self.params):
+                self.states.append({
+                    "m1": torch.zeros_like(p, dtype=self.state_dtype),
+                    "m2": torch.zeros_like(p, dtype=self.state_dtype),
+                    "v": torch.zeros_like(p, dtype=torch.float32),
+                    "row_v": None,
+                    "prev_dw": None,
+                    "dw_ema": None,
+                    "v_slow": None,
+                    "accel": None,
+                    "cos_prev": torch.zeros((), dtype=torch.float32, device=device),
+                    "cos_ema": torch.zeros((), dtype=torch.float32, device=device),
+                    "prev_dw_rms": torch.zeros((), dtype=torch.float32, device=device),
+                    "step": 0,
+                })
 
         # Pre-allocate GPU stat buffers & pre-group same-shape 2D matrices for batched BMM
         n_t = len(self.params)
@@ -474,33 +514,44 @@ class FastLiveNWL1Optimizer:
         amp_on = use_amp and (self.device.type == "cuda")
 
         # ------------------------------------------------------------------
-        # FAST PATH: Full Zero-Clone Triton Pass 1 + Batched BMM + Pass 2!
+        # FAST PATH (Round 4): Single-Launch Multi-Tensor Flat-Buffer Triton
+        #   Pass 1 (1 launch) -> Batched baddbmm NorMuon -> Pass 2 (1 launch)!
         # ------------------------------------------------------------------
         if self.use_triton:
             self._p1_stats.zero_()
-            has_grad = []
-            inv_bc_list = []
-            for tid, (m, p, st) in enumerate(zip(self.meta, self.params, self.states)):
+            n_t = len(self.params)
+            g_keep = []
+            g_ptr_list = []
+            bc1_l, bc2_l, bcv_l = [], [], []
+            for st, p in zip(self.states, self.params):
                 if p.grad is None:
-                    has_grad.append(False)
-                    inv_bc_list.append((1.0, 1.0, 1.0))
-                    continue
-                st["step"] += 1
-                t = st["step"]
-                inv_bc1 = 1.0 / (1.0 - self.b1 ** t)
-                inv_bc2 = 1.0 / (1.0 - 0.95 ** t)
-                inv_bcv = 1.0 / (1.0 - self.b2 ** t)
-                ok = triton_fused_pass1_moments_stats(
-                    p.detach().view(-1), p.grad.detach().reshape(-1),
-                    st["m1"].view(-1), st["m2"].view(-1), st["v"].view(-1),
-                    self._p1_stats[tid], self.b1, self.b2, inv_bc1,
-                )
-                if not ok:
-                    has_grad.append(False)
-                    inv_bc_list.append((1.0, 1.0, 1.0))
-                    continue
-                has_grad.append(True)
-                inv_bc_list.append((inv_bc1, inv_bc2, inv_bcv))
+                    g_ptr_list.append(0)
+                    bc1_l.append(1.0)
+                    bc2_l.append(1.0)
+                    bcv_l.append(1.0)
+                else:
+                    st["step"] += 1
+                    t = st["step"]
+                    g_c = p.grad.detach()
+                    if not g_c.is_contiguous():
+                        g_c = g_c.contiguous()
+                        g_keep.append(g_c)
+                    g_ptr_list.append(g_c.data_ptr())
+                    bc1_l.append(1.0 / (1.0 - self.b1 ** t))
+                    bc2_l.append(1.0 / (1.0 - 0.95 ** t))
+                    bcv_l.append(1.0 / (1.0 - self.b2 ** t))
+
+            g_ptrs = torch.tensor(g_ptr_list, dtype=torch.int64, device=self.device)
+            inv_bc1_t = torch.tensor(bc1_l, dtype=torch.float32, device=self.device)
+            inv_bc2_t = torch.tensor(bc2_l, dtype=torch.float32, device=self.device)
+            inv_bcv_t = torch.tensor(bcv_l, dtype=torch.float32, device=self.device)
+
+            triton_flat_pass1_moments_stats(
+                self._b1_tid, self._b1_loc, self._b1_flt, self._t_numels,
+                self._w_ptrs, g_ptrs,
+                self._flat_m1, self._flat_m2, self._flat_v,
+                self._p1_stats, inv_bc1_t, self.b1, self.b2,
+            )
 
             # Vectorized tensor dynamic features for ALL tensors in ONE op!
             w_rms_all = torch.sqrt(self._p1_stats[:, 0] / self._numels_t + 1e-16)
@@ -536,19 +587,18 @@ class FastLiveNWL1Optimizer:
             self.last_leap_scale = ctrl["leap_scale"].detach()
             self.last_leap_accel = ctrl["leap_accel"].detach()
 
-            # Pass 1.5: Pre-grouped Batched Polar-Express NorMuon (FP16/BF16 + free inv_u_rms!)
-            u_norm_list: List[Optional[torch.Tensor]] = [None] * len(self.params)
-            inv_u_list: List[Optional[torch.Tensor]] = [None] * len(self.params)
+            # Pass 1.5: Pre-grouped Batched baddbmm Polar-Express NorMuon (native FP16/BF16 Tensor Cores!)
+            u_norm_list: List[Optional[torch.Tensor]] = [None] * n_t
+            inv_u_list: List[Optional[torch.Tensor]] = [None] * n_t
             if self.use_batched_normuon and self._bmm_groups:
-                g_2d_list: List[Optional[torch.Tensor]] = [None] * len(self.params)
+                g_2d_list: List[Optional[torch.Tensor]] = [None] * n_t
                 rv_list = [st["row_v"] for st in self.states]
                 for grp in self._bmm_groups:
                     for tid in grp:
-                        if has_grad[tid]:
+                        if g_ptr_list[tid] != 0:
                             p = self.params[tid]
                             st = self.states[tid]
-                            inv_bc2 = inv_bc_list[tid][1]
-                            g_nes = p.grad.detach().to(amp_dtype) + st["m2"].to(amp_dtype) * (0.95 * inv_bc2)
+                            g_nes = p.grad.detach().to(amp_dtype) + st["m2"].to(amp_dtype) * (0.95 * bc2_l[tid])
                             g_2d_list[tid] = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
                 u_norm_list, new_rv_list, inv_u_list = batched_normuon_directions(
                     g_2d_list, rv_list, beta2=0.95, steps=self.ns_steps,
@@ -557,73 +607,55 @@ class FastLiveNWL1Optimizer:
                 for st, nrv in zip(self.states, new_rv_list):
                     st["row_v"] = nrv
 
+            u_keep = []
+            u_ptr_list = []
+            inv_u_vals = []
+            for tid in range(n_t):
+                u = u_norm_list[tid]
+                if u is not None:
+                    uc = u.contiguous()
+                    u_keep.append(uc)
+                    u_ptr_list.append(uc.data_ptr())
+                    inv_u_vals.append(inv_u_list[tid])
+                else:
+                    u_ptr_list.append(0)
+                    inv_u_vals.append(self._one_t)
+            u_ptrs = torch.tensor(u_ptr_list, dtype=torch.int64, device=self.device)
+            inv_u_all = torch.stack(inv_u_vals)
+
             fc1_w = self.editor.micro_fc1.weight.detach().contiguous()
             fc1_b = self.editor.micro_fc1.bias.detach().contiguous()
             fc2_w = self.editor.micro_fc2.weight.detach().contiguous()
             fc2_b = self.editor.micro_fc2.bias.detach().contiguous()
             out_w = self.editor.micro_out.weight.detach().reshape(-1).contiguous()
             out_b = self.editor.micro_out.bias.detach().reshape(-1).contiguous()
-            gamma_all = ctrl["gamma"].contiguous()
-            beta_all = ctrl["beta"].contiguous()
             lr_2d = torch.exp(self.editor.log_lr_2d)
             lr_1d = torch.exp(self.editor.log_lr_1d)
 
-            # Pass 2: Zero-Clone Fused Triton Micro-MLP + Weight + Velocity + Cosine Kernel!
+            # Pass 2: ONE single global Triton launch across ALL tensors!
             self._p2_cos_stats.zero_()
-            any_has_prev = False
-            for tid, (m, p, st) in enumerate(zip(self.meta, self.params, self.states)):
-                if not has_grad[tid]:
-                    continue
-                use_spectral = m["is_muon_eligible"]
-                if use_spectral:
-                    u_norm = u_norm_list[tid]
-                    if u_norm is None:
-                        inv_bc2 = inv_bc_list[tid][1]
-                        g_nes = p.grad.detach().float() + st["m2"].float() * (0.95 * inv_bc2)
-                        g_2d = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
-                        u_norm, new_rv = normuon_direction(g_2d, st["row_v"], beta2=0.95, steps=self.ns_steps)
-                        st["row_v"] = new_rv
-                        u_flat = u_norm.reshape(-1)
-                        inv_u = 1.0 / torch.clamp_min(torch.sqrt((u_flat * u_flat).mean() + 1e-16), 1e-6)
-                    else:
-                        u_flat = u_norm.reshape(-1)
-                        inv_u = inv_u_list[tid]
-                    base_lr = lr_2d
-                else:
-                    u_flat = None
-                    inv_u = self._one_t
-                    base_lr = lr_1d
+            has_prev = self._has_prev_step
+            triton_flat_pass2_micro_update(
+                self._b2_tid, self._b2_loc, self._b2_flt, self._t_numels,
+                self._w_ptrs, g_ptrs, u_ptrs,
+                self._flat_m1, self._flat_m2, self._flat_v,
+                self._flat_pdw, self._flat_dema, self._flat_vs, self._flat_acc,
+                self._p2_cos_stats,
+                fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
+                ctrl["gamma"].contiguous(), ctrl["beta"].contiguous(),
+                ctrl["g_base"].contiguous(), ctrl["g_wd"].contiguous(), ctrl["step_mult"].contiguous(),
+                lr_2d, lr_1d, self.shape_scales_t,
+                inv_g_all, w_rms_all, inv_u_all,
+                inv_bc1_t, inv_bc2_t, inv_bcv_t,
+                has_prev=has_prev, u_fp16=(amp_dtype == torch.float16),
+            )
+            self._has_prev_step = True
 
-                has_prev = st["prev_dw"] is not None
-                if not has_prev:
-                    n_el = p.numel()
-                    st["prev_dw"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
-                    st["dw_ema"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
-                    st["v_slow"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
-                    st["accel"] = torch.empty(n_el, dtype=self.state_dtype, device=self.device)
-                else:
-                    any_has_prev = True
-
-                inv_bc1, inv_bc2, inv_bcv = inv_bc_list[tid]
-                triton_fused_pass2_micro_update(
-                    p.view(-1), p.grad.detach().reshape(-1),
-                    st["m1"].view(-1), st["m2"].view(-1), st["v"].view(-1), u_flat,
-                    st["prev_dw"], st["dw_ema"], st["v_slow"], st["accel"],
-                    self._p2_cos_stats[tid],
-                    fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
-                    gamma_all[tid], beta_all[tid],
-                    ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
-                    base_lr, self.shape_scales_t[tid],
-                    inv_g_all[tid], w_rms_all[tid], inv_u,
-                    inv_bc1, inv_bc2, inv_bcv,
-                    use_spectral=use_spectral, has_prev=has_prev,
-                )
-
-            # Vectorized cosine & RMS update across ALL tensors in ONE op (ZERO .clone(), ZERO F.cosine_similarity!)
+            # Vectorized cosine & RMS update across ALL tensors in ONE op!
             dw_sq = self._p2_cos_stats[:, 0]
             self._prev_dw_rms_t = torch.sqrt(dw_sq / self._numels_t + 1e-16)
             self._last_g_dw_sq = dw_sq.sum()
-            if any_has_prev:
+            if has_prev:
                 self._cos_prev_t = self._p2_cos_stats[:, 1] / torch.sqrt(dw_sq * self._p2_cos_stats[:, 2] + 1e-16)
                 self._cos_ema_t = self._p2_cos_stats[:, 3] / torch.sqrt(dw_sq * self._p2_cos_stats[:, 4] + 1e-16)
 
@@ -808,7 +840,7 @@ class FastLiveNWL1Optimizer:
                so genuinely smooth valleys yield massive multi-step jumps in 2-3 cheap forwards!
              - Otherwise backtracks through remaining alphas (0.5 -> 0.25 -> 0.125 -> exact rollback 0.0).
         """
-        if self.last_leap_conf is None or any(st["v_slow"] is None for st in self.states):
+        if self.global_step == 0 or self.last_leap_conf is None or any(st["v_slow"] is None for st in self.states):
             return {"accepted": False, "alpha": 0.0, "base_loss": 0.0, "new_loss": 0.0, "delta_loss": 0.0, "probes": 0}
 
         mean_conf = float(self.last_leap_conf.mean().item())
