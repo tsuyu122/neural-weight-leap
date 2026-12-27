@@ -10,7 +10,9 @@
     "NWL-1 1.0 (Triton R3 FP16-TC+States, 5-st)": 46.3,
     "NWL-1 1.0 (Triton R3 FP16-TC+States, 3-st)": 43.8,
     "NWL-1 1.0 (Triton R4 Single-Launch, 5-st)": 45.2,
-    "NWL-1 1.0 (Triton R4 Single-Launch, 3-st)": 41.2
+    "NWL-1 1.0 (Triton R4 Single-Launch, 3-st)": 41.2,
+    "NWL-1 1.0 (R5 Kernel, 5-st)": 44.5,
+    "NWL-1 1.0 (R5 Kernel, 3-st)": 40.5
   },
   "sparse_moe_large_14_4m_ms_per_step": {
     "AdamW": 133.5,
@@ -21,7 +23,8 @@
     "NWL-1 1.0 (Triton R2, 3-st)": 166.8,
     "NWL-1 1.0 (Triton R3 FP16-TC+States, 5-st)": 152.5,
     "NWL-1 1.0 (Triton R3 FP16-TC+States, 3-st)": 153.7,
-    "NWL-1 1.0 (Triton R4 Single-Launch, 5-st)": 131.5
+    "NWL-1 1.0 (Triton R4 Single-Launch, 5-st)": 131.5,
+    "NWL-1 1.0 (R5 Kernel, 5-st)": 134.6
   },
   "qwen25_3b_qlora_29_9m_ms_per_step": {
     "AdamW": 762.1,

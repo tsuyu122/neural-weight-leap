@@ -546,8 +546,8 @@ class FastLiveNWL1Optimizer:
         amp_on = use_amp and (self.device.type == "cuda")
 
         # ------------------------------------------------------------------
-        # FAST PATH (Round 4): Single-Launch Multi-Tensor Flat-Buffer Triton
-        #   Pass 1 (1 launch) -> Batched baddbmm NorMuon -> Pass 2 (1 launch)!
+        # FAST PATH (`R5` Triton Kernel): Single-Launch Flat-Buffer Pass-1
+        #   (+ fused g_nes pack) -> Zero-Copy baddbmm NorMuon -> Pass-2!
         # ------------------------------------------------------------------
         if self.use_triton:
             self._p1_stats.zero_()
@@ -565,8 +565,8 @@ class FastLiveNWL1Optimizer:
                     st["step"] += 1
                     t = st["step"]
                     g_c = p.grad.detach()
-                    if not g_c.is_contiguous():
-                        g_c = g_c.contiguous()
+                    if g_c.dtype != torch.float32 or not g_c.is_contiguous():
+                        g_c = g_c.float().contiguous()
                         g_keep.append(g_c)
                     g_ptr_list.append(g_c.data_ptr())
                     bc1_l.append(1.0 / (1.0 - self.b1 ** t))
@@ -620,9 +620,13 @@ class FastLiveNWL1Optimizer:
             self.last_leap_scale = ctrl["leap_scale"].detach()
             self.last_leap_accel = ctrl["leap_accel"].detach()
 
-            # Pass 1.5 (Round 5): Zero-stack in-place Batched baddbmm Polar-Express NorMuon!
+            # Pass 1.5 (`R5`): Zero-stack in-place Batched baddbmm Polar-Express NorMuon!
             # G_b was ALREADY filled inside Flat Pass-1; U_b writes into static _bmm_u_ptrs!
-            for g_idx in range(len(self._bmm_groups)):
+            for g_idx, grp in enumerate(self._bmm_groups):
+                missing_k = [k for k, tid in enumerate(grp) if g_ptr_list[tid] == 0]
+                saved_v = None
+                if missing_k and self._bmm_has_v[g_idx]:
+                    saved_v = [(k, self._bmm_v_bufs[g_idx][k].clone()) for k in missing_k]
                 inv_u_b = batched_normuon_group_inplace(
                     self._bmm_g_bufs[g_idx],
                     self._bmm_v_bufs[g_idx],
@@ -631,6 +635,9 @@ class FastLiveNWL1Optimizer:
                     steps=self.ns_steps,
                     has_row_v=self._bmm_has_v[g_idx],
                 )
+                if saved_v is not None:
+                    for k, vk in saved_v:
+                        self._bmm_v_bufs[g_idx][k].copy_(vk)
                 self._bmm_has_v[g_idx] = True
                 self._inv_u_all.index_copy_(0, self._bmm_tids_t[g_idx], inv_u_b)
 

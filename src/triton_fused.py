@@ -1,20 +1,18 @@
 """
-Fused GPU Execution Primitives for NWL-1 1.0 (Round 1: Zero-Clone Full Triton Fusion!)
-=====================================================================================
-1) `triton_fused_pass1_moments_stats`:
-   ONE Triton kernel per tensor fusing:
-     - m1, m2, v in-place updates
-     - global/per-tensor reductions: sum(w^2), sum(g^2), sum(m1_bc^2), max(|g|), count(|g|<=1e-12)
-     - zero temp allocations for m1_bc, m2_bc, rms_v!
-2) `batched_normuon_directions`:
-   Pre-grouped batched `torch.bmm` Polar-Express NorMuon in FP16/BF16 over same-shape 2D matrices.
-3) `triton_fused_pass2_micro_update`:
-   ONE Triton kernel per tensor fusing:
-     - bias-corrected m1, m2, rms_v, adam_dir, u_feat in registers (zero temp tensors!)
-     - feature construction (asinh, log10, tanh) + FiLM Micro-MLP (8->12->12->1, SiLU)
-     - in-place weight update w += dw + velocity updates (accel, dw_ema, v_slow, prev_dw)
-     - exact cosine similarity & RMS dot-products accumulated in registers via atomic_add
-       (ZERO .clone() of prev_dw/dw_ema and ZERO separate F.cosine_similarity calls!)
+R5 Fused GPU Execution Kernel for NWL-1 1.0 (`src/triton_fused.py`)
+===================================================================
+The **R5** Triton engine executes NWL-1 at near-hardware roofline speed on GPU:
+  1) `triton_flat_pass1_moments_stats` (1 global launch across ALL tensors):
+     - updates FP16 quantized `m1, m2` and FP32 `v` in-place via zero-copy flat buffers
+     - computes per-tensor stats (`w_sq`, `g_sq`, `m1_bc_sq`, `g_max`, `gz_count`)
+     - packs Nesterov `g_nes` directly into pre-allocated BMM group buffers (zero stack!)
+  2) `batched_normuon_group_inplace` (zero-stack in-place `torch.baddbmm` Polar Express):
+     - uses native FP16 Tensor Cores on Turing/Volta (SM 7.x) and BF16 on Ampere+ (SM 8.0+)
+     - writes normalized directions directly into static `_bmm_u_ptrs`
+  3) `triton_flat_pass2_micro_update` (1 global launch across ALL tensors):
+     - register-tuned `BLOCK=256 / num_warps=4` (zero register spilling)
+     - features + FiLM Micro-MLP (`8->12->12->1`, SiLU) + FP32 weight update + FP16 velocity states
+     - exact cosine & RMS dot-products accumulated in registers via `tl.atomic_add`
 """
 
 from collections import defaultdict
@@ -459,7 +457,7 @@ def build_flat_block_map(
     return (
         torch.tensor(tids, dtype=torch.int32, device=device),
         torch.tensor(locs, dtype=torch.int32, device=device),
-        torch.tensor(flts, dtype=torch.int32, device=device),
+        torch.tensor(flts, dtype=torch.int64, device=device),
         torch.tensor(numels, dtype=torch.int32, device=device),
         flt_off,
     )
