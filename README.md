@@ -23,7 +23,7 @@ Official `v1.0` checkpoint (`nwl1-110k.safetensors`) is in `checkpoints/` and [G
 
 ## Main Benchmark Results (Tesla T4, Frozen `NWL-1` Checkpoint)
 
-All short-horizon baselines use a single fixed LR (`AdamW` `3e-3` / `2e-4` on QLoRA; `NorMuon` `0.02` / `0.004` on QLoRA) and 2 seeds (`mean`). The actual winner in each row is **bolded**.
+All short-horizon baselines use a single fixed LR per task (`AdamW`: `1e-3` on YOCO/MoE, `1.5e-3` on ResNetTiny, `2e-3` on WideConvAE, `2e-4` on QLoRA; `NorMuon`: `0.015` on short tasks, `0.005` Muon / `5e-4` Adam on QLoRA) and 2 seeds (`mean`). The actual winner in each row is **bolded**.
 
 | Target Model (Scale / Data) | Steps | `AdamW` | `NorMuon (5-st)` | `NWL-1 (102K)` | Notes |
 |---|---:|---:|---:|---:|---|
@@ -31,7 +31,7 @@ All short-horizon baselines use a single fixed LR (`AdamW` `3e-3` / `2e-4` on QL
 | `SparseMoE-Large 14.4M` (unseen arch, same corpus) | 100 | `2.496` (`ppl 12.14`) | `2.311` (`ppl 10.08`) | **`2.179` (`ppl 8.84`)** | `NWL-1` wins short MoE |
 | `ResNetTiny 4.0M` (CIFAR-10, unseen data & arch) | 120 | `1.991` (`23.69%`) | **`1.323` (`51.95%`)** | `1.432` (`47.42%`) | `NorMuon` wins |
 | `WideConvAE 1.0M` (CIFAR-10 MSE, unseen data & loss) | 120 | `0.2110` | **`0.0533`** | `0.0739` | `NorMuon` wins |
-| `Qwen2.5-3B` QLoRA (`29.9M` LoRA, unseen book) | 50 | `1.952` (`ppl 7.04`) | **`1.932` (`ppl 6.90`)** | `1.955` (`ppl 7.06`) | `NWL-1` requires `lr_mult=0.2`; `1.0×` overshoots (`4.742`) |
+| `Qwen2.5-3B` QLoRA (`29.9M` LoRA, unseen book) | 50 | `1.952` (`ppl 7.04`) | **`1.932` (`ppl 6.90`)** | `1.955` (`ppl 7.06`) | `NWL-1` requires `lr_mult=0.2`; `1.0×` overshoots (`4.742`). *(Ran pre-`R5` at `2.5 s/step`; see `R5` timing below.)* |
 | `YOCO-Medium 13.5M` (long horizon, CosineLR baselines) | 1,000 | `1.680` (`ppl 5.37`) | **`1.566` (`ppl 4.79`)** | `1.689` (`ppl 5.41`) | `NWL-1` uses no external scheduler (`end == best`) |
 
 **Optional Line-Search Leap (2 seeds, separate run):** improved `ResNetTiny` (`44.29% → 46.55%`, `87.5–92.1%` accept), was neutral on `SparseMoE-Large` (`2.245 → 2.258`), and degraded the 2-seed mean on `YOCO-Medium` (`2.102 → 2.164` due to high variance on seed 202).
@@ -45,7 +45,7 @@ All short-horizon baselines use a single fixed LR (`AdamW` `3e-3` / `2e-4` on QL
 
 The **R5** engine ([`src/triton_fused.py`](src/triton_fused.py)) fuses all tensors into **one global Pass-1 Triton launch** (moments + stats + direct Nesterov `g_nes` packing into pre-allocated BMM buffers), **zero-stack in-place `torch.baddbmm`** Polar-Express using native FP16 Tensor Cores on SM 7.5 (BF16 on SM 8.0+), and **one global Pass-2 Triton launch** (`BLOCK=256/W=4`, FP16 quantized optimizer states with identical 50-step validation loss `1.5654 vs 1.5654`).
 
-| Model (Tesla T4) | `NWL-1` Eager / Pre-ZS | **`NWL-1` (`R5`, 5-st)** | `AdamW` | `NorMuon` *(serial PyTorch)* | Self-Speedup (`Eager → R5`) |
+| Model (Tesla T4) | `NWL-1` Initial Python | **`NWL-1` (`R5`, 5-st)** | `AdamW` | `NorMuon` *(serial PyTorch)* | Self-Speedup (`Initial → R5`) |
 |---|---:|---:|---:|---:|---|
 | `YOCO-Medium 13.5M` (total / opt) | `336.4` / `~256 ms` | **`44.5` / `19.8 ms`** *(3-st: `40.5` / `16.7`)* | `29.4` / `5.0 ms` | `78.2` / `53.9 ms` | **`7.6×` total (`12.9×` opt), `-20.4%` VRAM** |
 | `SparseMoE-Large 14.4M` (142 tensors) | `581.6` / `~445 ms` | **`134.6` / `16.9 ms`** | `123.5` / `4.0 ms` | `270.4` / `150.9 ms` | **`4.3×` total (`26.3×` opt), `-25.5%` VRAM** |
@@ -96,7 +96,7 @@ python run_nwl1.py
 
 - **Modulator, not a from-scratch rule:** `NWL-1` modulates `Polar-Express NorMuon` and `Adam` updates with learned per-tensor scalars and a `0.25×` Micro-MLP residual.
 - **Imitated schedule:** Internal decay is trained in Stage A by imitating a cosine schedule (`total_steps` input), rather than discovered purely from meta-gradients.
-- **Baseline tuning & seeds:** Short-horizon benchmarks use 2 seeds and a single fixed LR per baseline (e.g., `AdamW` at `3e-3` on CIFAR-10 is untuned). A broader LR sweep, 5-seed runs, an unseen-corpus LM test, and a direct ablation against `NorMuon (lr=0.018 + Stage-A cosine)` are needed to separate learned modulation from the imitated recipe.
+- **Baseline tuning & seeds:** Short-horizon benchmarks use 2 seeds and a single fixed LR per baseline (e.g., `AdamW` at `1.5e-3` on CIFAR-10 is untuned). A broader LR sweep, 5-seed runs, an unseen-corpus LM test, and a direct ablation against `NorMuon (lr=0.018 + Stage-A cosine)` are needed to separate learned modulation from the imitated recipe.
 - **QLoRA scaling:** `Qwen2.5-3B` QLoRA currently requires `lr_mult=0.2` (`1.0×` diverges).
 - **Master-weight dtype in `R5`:** `R5` updates contiguous FP32 master weights (with AMP compute and FP16 quantized states); native BF16/FP16 master weights automatically fall back to PyTorch.
 
