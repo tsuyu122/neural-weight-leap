@@ -177,6 +177,40 @@ class TestNWL2Sanity(unittest.TestCase):
         self.assertTrue(ed.cfg.scale_corr)
         self.assertTrue(ed.cfg.scale_invariant_meta)
 
+    def test_gradscaler_set_loss_and_warnings(self):
+        import warnings
+        from src.optim import NWL2 as NWL2ReExport
+        self.assertIs(NWL2ReExport, NWL2)
+
+        ed = NWL2Editor(NWL2Config(d_tensor=64, n_blocks=1, n_heads=4))
+        m = torch.nn.Sequential(torch.nn.Linear(16, 16), torch.nn.ReLU(), torch.nn.Linear(16, 8))
+        # Passing raw parameters emits warning
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            _ = NWL2(m.parameters(), editor=ed, use_triton=False)
+            self.assertTrue(any("parameter iterable" in str(w.message) for w in rec))
+
+        # set_loss feeds GradScaler-style opt.step() without warning; missing loss warns on step 2
+        opt = NWL2(m, editor=ed, use_triton=False)
+        x = torch.randn(4, 16)
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            for lv in (1.5, 1.2):
+                opt.zero_grad()
+                m(x).pow(2).mean().backward()
+                opt.set_loss(lv)
+                opt.step()
+            self.assertFalse(any("without `loss`" in str(w.message) for w in rec))
+            self.assertAlmostEqual(opt._last_loss, 1.2, places=6)
+
+        with warnings.catch_warnings(record=True) as rec:
+            warnings.simplefilter("always")
+            for _ in range(2):
+                opt.zero_grad()
+                m(x).pow(2).mean().backward()
+                opt.step()
+            self.assertTrue(any("without `loss`" in str(w.message) for w in rec))
+
 
 if __name__ == "__main__":
     unittest.main()

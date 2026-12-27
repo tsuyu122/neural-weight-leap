@@ -26,10 +26,10 @@ from src.spectral import build_normuon_optimizer
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--ckpt", required=True)
-    parser.add_argument("--out", default="/content/nwl2_qwen3b_qlora.json")
+    parser.add_argument("--ckpt", default="checkpoints/nwl2-1m.safetensors")
+    parser.add_argument("--out", default="results/nwl2/nwl2_qwen3b_qlora.json")
     parser.add_argument("--steps", type=int, default=80)
-    parser.add_argument("--data-dir", default=os.environ.get("NWL_DATA_DIR", "/content/data"))
+    parser.add_argument("--data-dir", default=os.environ.get("NWL_DATA_DIR", "data"))
     parser.add_argument("--methods", default="adamw,normuon,nwl2_raw_1x")
     args = parser.parse_args()
 
@@ -141,6 +141,7 @@ def main():
         del m, base, opt
         torch.cuda.empty_cache()
 
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
         json.dump(results, f, indent=2)
     print(f"\n=== Saved {args.out} ===", flush=True)

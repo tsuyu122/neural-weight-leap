@@ -197,9 +197,9 @@ def run_one(method: str, fw_ds: dict, ckpt_path: str, device: torch.device,
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--ckpt", default="/content/nwl2-best.safetensors")
-    parser.add_argument("--data-dir", default=os.environ.get("NWL_DATA_DIR", "/content/data"))
-    parser.add_argument("--out", default="/content/long_fineweb_v2.json")
+    parser.add_argument("--ckpt", default="checkpoints/nwl2-1m.safetensors")
+    parser.add_argument("--data-dir", default=os.environ.get("NWL_DATA_DIR", "data"))
+    parser.add_argument("--out", default="results/nwl2/long_fineweb_v2.json")
     parser.add_argument("--steps", type=int, default=3000)
     parser.add_argument("--bs", type=int, default=8)
     parser.add_argument("--seq-len", type=int, default=256)
@@ -219,6 +219,7 @@ def main():
 
     methods = [m.strip() for m in args.methods.split(",") if m.strip()]
     out = {"gpu": torch.cuda.get_device_name(0) if device.type == "cuda" else "cpu", "steps": args.steps, "tokens_per_step": args.bs * args.grad_accum * args.seq_len, "results": {}}
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     for m in methods:
         out["results"][m] = run_one(m, fw, args.ckpt, device, args.steps, args.bs, args.seq_len, args.grad_accum, args.seed, args.eval_every, adam_lr=args.adam_lr, muon_lr=args.muon_lr)
         with open(args.out, "w") as f:

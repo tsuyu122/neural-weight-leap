@@ -22,6 +22,7 @@ import math
 import os
 import random
 import time
+import warnings
 from typing import Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 import numpy as np
@@ -440,6 +441,12 @@ class FastLiveNWL2Optimizer:
         bmm_g_ptrs = [0] * n_t
         bmm_u_ptrs = [0] * n_t
         self._steps = [0] * n_t
+        self._flat_offsets = []
+        _off = 0
+        for p in self.params:
+            _n = p.numel()
+            self._flat_offsets.append((_off, _n))
+            _off += _n
 
         if self.use_triton:
             self._p2_blk = R6_P2_BLOCK
@@ -464,7 +471,7 @@ class FastLiveNWL2Optimizer:
             self._stg_i = 0
             self._g_ptrs_d = torch.zeros(n_t, dtype=torch.int64, device=device)
             self._last_g_ptr_list = None
-            self._g_keep = []
+            self._g_keep = [[], []]
             # Static controller state + CUDA-graph bookkeeping
             self._hg_s = torch.zeros(self.cfg.h_global, dtype=torch.float32, device=device)
             self._ht_s = torch.zeros(n_t, self.cfg.d_tensor, dtype=torch.float32, device=device)
@@ -560,7 +567,6 @@ class FastLiveNWL2Optimizer:
                 gc = gc.detach().float().contiguous()
                 g_keep.append(gc)
             g_ptr_list.append(gc.data_ptr())
-        self._g_keep = g_keep    # converted grads stay referenced while the (async) step reads them
         # Bias corrections, vectorised (float64 pow like the scalar Python code; 1.0 where grad is None)
         has_g = np.asarray(g_ptr_list, dtype=np.int64) != 0
         t_np = np.maximum(np.asarray(steps, dtype=np.float64), 1.0)
@@ -570,11 +576,13 @@ class FastLiveNWL2Optimizer:
         no_sync = bool(_r6.R6_NO_SYNC)
 
         # R6-opt: 2-slot pinned staging ring -> ONE non_blocking H2D copy of [bc1 | bc2 | bcv | g_feat].
-        # A slot is only rewritten after the event recorded behind its previous copy has completed.
+        # A slot (and its converted FP32 grads in _g_keep[slot]) is only rewritten after the event
+        # recorded at the END of that slot's previous step has completed on the GPU.
         slot = self._stg_i
         self._stg_i ^= 1
         if self._stg_ev[slot] is not None:
             self._stg_ev[slot].synchronize()
+        self._g_keep[slot] = g_keep
         fh = self._stg_f[slot]
         fnp = fh.numpy()
         fnp[0:n_t] = bc1_l
@@ -591,9 +599,6 @@ class FastLiveNWL2Optimizer:
             ph.numpy()[:] = g_ptr_list
             self._g_ptrs_d.copy_(ph, non_blocking=True)
             self._last_g_ptr_list = g_ptr_list
-        if self._stg_ev[slot] is None:
-            self._stg_ev[slot] = torch.cuda.Event()
-        self._stg_ev[slot].record()
 
         # Static recurrent controller state (graph-safe); external assignments (load_state_dict) are copied in
         if self.h_global is not self._hg_s:
@@ -636,6 +641,9 @@ class FastLiveNWL2Optimizer:
                     ran = self._r6_capture_and_replay(key, has_prev)
         if not ran:
             self._r6_body(has_prev, missing, no_sync, loss_val)
+        if self._stg_ev[slot] is None:
+            self._stg_ev[slot] = torch.cuda.Event()
+        self._stg_ev[slot].record()
         self._has_prev_step = True
         self.h_global, self.h_tensors = self._hg_s, self._ht_s
 
@@ -650,9 +658,12 @@ class FastLiveNWL2Optimizer:
         )
 
     def _r6_graph_key(self):
-        hit = _r6._r6_wcache.get("v") if _r6.R6_P2_IMPL in ("cw", "cwfast", "cwh") else None
+        m_key = (
+            tuple((t.data_ptr(), t._version, tuple(t.shape)) for t in self._r6_micro_tensors())
+            if _r6.R6_P2_IMPL in ("cw", "cwfast", "cwh") else None
+        )
         return (
-            hit[0] if hit is not None else None,          # Micro-MLP weights are baked into the graph
+            m_key,          # Micro-MLP weights are baked into the graph
             tuple(p.data_ptr() for p in self.editor.parameters()),
             self.ns_steps, int(_r6.R6_PE_STREAMS), _r6.R6_P2_IMPL, _r6.R6_P2_WARPS,
             self.cfg.use_cautious, self.cfg.scale_corr, self.cfg.use_spectral_cond, self.editor.training,
@@ -983,20 +994,73 @@ class FastLiveNWL2Optimizer:
         self._spec_cond_t.copy_(sd["spec_cond_t"].to(self.device))
         self._last_g_dw_sq.copy_(sd["last_g_dw_sq"].to(self.device))
         self._steps = [int(x) for x in sd["steps"]]
-        if self.use_triton and "flat" in sd:
-            fl = sd["flat"]
-            self._flat_m1.copy_(fl["m1"].to(self.device, dtype=self.state_dtype))
-            self._flat_m2.copy_(fl["m2"].to(self.device, dtype=self.state_dtype))
-            self._flat_v.copy_(fl["v"].to(self.device))
-            self._flat_pdw.copy_(fl["pdw"].to(self.device, dtype=self.state_dtype))
-            self._flat_dema.copy_(fl["dema"].to(self.device, dtype=self.state_dtype))
-            for vb, svb in zip(self._bmm_v_bufs, fl["bmm_v"]):
-                vb.copy_(svb.to(self.device))
-            self._bmm_has_v = list(fl["bmm_has_v"])
-        elif "per_tensor" in sd and self._states is not None:
-            for st, src in zip(self._states, sd["per_tensor"]):
-                for k, v in src.items():
-                    st[k] = None if v is None else v.to(self.device)
+        if self.use_triton:
+            # Invalidate any captured CUDA graph & cached grad pointers before mutating state
+            self._graph = None
+            self._graph_key = None
+            self._graph_pending_key = None
+            self._graph_stable = 0
+            self._last_g_ptr_list = None
+            if "flat" in sd:
+                fl = sd["flat"]
+                self._flat_m1.copy_(fl["m1"].to(self.device, dtype=self.state_dtype))
+                self._flat_m2.copy_(fl["m2"].to(self.device, dtype=self.state_dtype))
+                self._flat_v.copy_(fl["v"].to(self.device))
+                self._flat_pdw.copy_(fl["pdw"].to(self.device, dtype=self.state_dtype))
+                self._flat_dema.copy_(fl["dema"].to(self.device, dtype=self.state_dtype))
+                for vb, svb in zip(self._bmm_v_bufs, fl["bmm_v"]):
+                    vb.copy_(svb.to(self.device))
+                self._bmm_has_v = list(fl["bmm_has_v"])
+            elif "per_tensor" in sd:
+                # Portable CPU/PyTorch -> GPU/Triton state conversion
+                pts = sd["per_tensor"]
+                for tid, ((off, num), src) in enumerate(zip(self._flat_offsets, pts)):
+                    self._flat_m1[off:off + num].copy_(src["m1"].reshape(-1).to(self.device, dtype=self.state_dtype))
+                    self._flat_m2[off:off + num].copy_(src["m2"].reshape(-1).to(self.device, dtype=self.state_dtype))
+                    self._flat_v[off:off + num].copy_(src["v"].reshape(-1).to(self.device, dtype=torch.float32))
+                    if src["pdw"] is not None:
+                        self._flat_pdw[off:off + num].copy_(src["pdw"].reshape(-1).to(self.device, dtype=self.state_dtype))
+                    else:
+                        self._flat_pdw[off:off + num].zero_()
+                    if src["dema"] is not None:
+                        self._flat_dema[off:off + num].copy_(src["dema"].reshape(-1).to(self.device, dtype=self.state_dtype))
+                    else:
+                        self._flat_dema[off:off + num].zero_()
+                for g_idx, grp in enumerate(self._bmm_groups):
+                    any_rv = False
+                    for k, tid in enumerate(grp):
+                        rv = pts[tid].get("rv")
+                        if rv is not None:
+                            self._bmm_v_bufs[g_idx][k].copy_(rv.to(self.device, dtype=torch.float32))
+                            any_rv = True
+                        else:
+                            self._bmm_v_bufs[g_idx][k].zero_()
+                    self._bmm_has_v[g_idx] = any_rv
+        elif self._states is not None:
+            if "per_tensor" in sd:
+                for st, src in zip(self._states, sd["per_tensor"]):
+                    for k, v in src.items():
+                        st[k] = None if v is None else v.to(self.device)
+            elif "flat" in sd:
+                # Portable GPU/Triton -> CPU/PyTorch state conversion
+                fl = sd["flat"]
+                m1_f = fl["m1"].to(self.device, dtype=torch.float32)
+                m2_f = fl["m2"].to(self.device, dtype=torch.float32)
+                v_f = fl["v"].to(self.device, dtype=torch.float32)
+                pdw_f = fl["pdw"].to(self.device, dtype=torch.float32)
+                dema_f = fl["dema"].to(self.device, dtype=torch.float32)
+                for tid, ((off, num), p, st) in enumerate(zip(self._flat_offsets, self.params, self._states)):
+                    st["m1"] = m1_f[off:off + num].reshape_as(p).clone()
+                    st["m2"] = m2_f[off:off + num].reshape_as(p).clone()
+                    st["v"] = v_f[off:off + num].reshape_as(p).clone()
+                    st["pdw"] = pdw_f[off:off + num].clone() if self._has_prev_step else None
+                    st["dema"] = dema_f[off:off + num].clone() if self._has_prev_step else None
+                    st["rv"] = None
+                for g_idx, grp in enumerate(self._bmm_groups):
+                    if g_idx < len(fl["bmm_has_v"]) and fl["bmm_has_v"][g_idx]:
+                        vb = fl["bmm_v"][g_idx].to(self.device, dtype=torch.float32)
+                        for k, tid in enumerate(grp):
+                            self._states[tid]["rv"] = vb[k].clone()
 
 
 class _ParamContainer(nn.Module):
@@ -1022,6 +1086,13 @@ class NWL2(torch.optim.Optimizer):
             model = model_or_params
             params = [p for p in model.parameters() if p.requires_grad]
         else:
+            warnings.warn(
+                "NWL2 received a parameter iterable instead of an `nn.Module`. Parameter names are lost, "
+                "so embeddings/lm_head/routers/norms cannot be excluded from Polar-Express NorMuon by name. "
+                "Pass the `nn.Module` directly (e.g. `NWL2(model, ...)`) to preserve layer classification.",
+                UserWarning,
+                stacklevel=2,
+            )
             params = [p for p in model_or_params if p.requires_grad]
             model = _ParamContainer(params)
         if not params:
@@ -1034,10 +1105,17 @@ class NWL2(torch.optim.Optimizer):
             editor = load_nwl2_checkpoint(checkpoint_path, device)
         self._editor = editor
         self._last_loss = 1.0
+        self._pending_loss: Optional[float] = None
+        self._missing_loss_steps = 0
+        self._warned_missing_loss = False
         self._engine = FastLiveNWL2Optimizer(
             model, editor, device, ns_steps=ns_steps, lr_mult=lr_mult,
             total_steps=total_steps, use_triton=use_triton, quant_states=quant_states,
         )
+
+    def set_loss(self, loss: Union[float, torch.Tensor]):
+        """Set current step loss before calling `GradScaler.step(opt)` (which invokes `opt.step()` with no args)."""
+        self._pending_loss = float(loss.detach().item()) if isinstance(loss, torch.Tensor) else float(loss)
 
     @torch.no_grad()
     def step(self, closure: Optional[Callable[[], torch.Tensor]] = None, loss: Optional[Union[float, torch.Tensor]] = None):
@@ -1046,10 +1124,28 @@ class NWL2(torch.optim.Optimizer):
             with torch.enable_grad():
                 ret = closure()
             loss_val = float(ret.detach().item())
+            self._pending_loss = None
+            self._missing_loss_steps = 0
         elif loss is not None:
             loss_val = float(loss.detach().item()) if isinstance(loss, torch.Tensor) else float(loss)
+            self._pending_loss = None
+            self._missing_loss_steps = 0
+        elif self._pending_loss is not None:
+            loss_val = self._pending_loss
+            self._pending_loss = None
+            self._missing_loss_steps = 0
         else:
             loss_val = self._last_loss
+            self._missing_loss_steps += 1
+            if self._missing_loss_steps >= 2 and not self._warned_missing_loss:
+                self._warned_missing_loss = True
+                warnings.warn(
+                    "NWL2.step() was called repeatedly without `loss`, `closure`, or `opt.set_loss(loss)`. "
+                    "GlobalLossTrackerV2 will see a constant loss. When using `torch.amp.GradScaler`, call "
+                    "`opt.set_loss(loss)` before `scaler.step(opt)`.",
+                    UserWarning,
+                    stacklevel=2,
+                )
         self._last_loss = loss_val
         pg_lr = float(self.param_groups[0]["lr"])
         if abs(pg_lr - self._engine.lr_mult) > 1e-9:

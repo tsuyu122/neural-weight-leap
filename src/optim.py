@@ -13,6 +13,7 @@ Usage:
 """
 
 import os
+import warnings
 from typing import Callable, Iterable, Optional, Union
 
 import torch
@@ -20,6 +21,7 @@ import torch.nn as nn
 from safetensors.torch import load_file
 
 from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
+from src.nwl2 import NWL2, NWL2Editor, load_nwl2_checkpoint  # re-export NWL2 alongside NWL1
 
 
 def _default_checkpoint_path() -> str:
@@ -83,6 +85,13 @@ class NWL1(torch.optim.Optimizer):
             model = model_or_params
             params = [p for p in model.parameters() if p.requires_grad]
         else:
+            warnings.warn(
+                "NWL1 received a parameter iterable instead of an `nn.Module`. Parameter names are lost, "
+                "so embeddings/lm_head/routers/norms cannot be excluded from Polar-Express NorMuon by name. "
+                "Pass the `nn.Module` directly (`NWL1(model, ...)`).",
+                UserWarning,
+                stacklevel=2,
+            )
             params = [p for p in model_or_params if p.requires_grad]
             model = _ParamContainer(params)
 

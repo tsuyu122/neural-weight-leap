@@ -114,7 +114,7 @@ for x, y in loader:
     opt.step(loss=loss)
 ```
 
-Run tests (`28` unit tests, verified on CPU and CUDA/Triton) and validation scripts:
+Run tests (`34` unit tests, including `test_r6_cuda.py` on CUDA/Triton) and validation scripts:
 
 ```bash
 python -m unittest discover -s tests -v
@@ -144,5 +144,5 @@ python scripts/run_nwl2_qlora.py --ckpt checkpoints/nwl2-1m.safetensors --steps 
 | `src/models.py`, `src/models_v2.py`, `src/models_v4.py` | Target & proxy architectures (`Llama-32M`, `YOCO`, `SparseMoE`, `ViT`, `ResNet`, `LoRA-LM`) |
 | `run_nwl2_ablations.py`, `scripts/run_long_fineweb_v2.py`, `scripts/run_nwl2_qlora.py` | Multi-architecture ablations, `FineWeb-Edu` long-horizon pretraining, and `Qwen2.5-3B` QLoRA |
 | `results/nwl2/` | Raw benchmark JSONs and unified release figures (`results/nwl1/` for `v1.0`) |
-| `tests/` | 28 unit tests (`test_nwl2_sanity.py`, `test_nwl1_sanity.py`, `test_triton_fused.py`, `test_v15_api.py`, `test_v3_sanity.py`) |
+| `tests/` | 34 unit tests (`test_nwl2_sanity.py`, `test_r6_cuda.py`, `test_nwl1_sanity.py`, `test_triton_fused.py`, `test_v15_api.py`, `test_v3_sanity.py`) |
 | `PAPER_REPORT.md` | Extended technical report and experimental history |

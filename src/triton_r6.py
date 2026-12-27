@@ -1521,12 +1521,15 @@ def _r6_micro_weight_args(fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b):
     were actually modified (never during inference; once per meta-update during training)."""
     ts = (fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b)
     key = tuple((t.data_ptr(), t._version, tuple(t.shape)) for t in ts)
-    hit = _r6_wcache.get("v")
-    if hit is not None and hit[0] == key:
-        return hit[1]
+    v_map = _r6_wcache.setdefault("v_map", {})
+    hit = v_map.get(key)
+    if hit is not None:
+        return hit
     assert tuple(fc1_w.shape) == (12, 8) and tuple(fc2_w.shape) == (12, 12), "cw Pass-2 is generated for 8->12->12->1"
     flat = torch.cat([t.detach().float().reshape(-1) for t in ts]).tolist()
-    _r6_wcache["v"] = (key, flat)
+    if len(v_map) >= 16:
+        v_map.pop(next(iter(v_map)))
+    v_map[key] = flat
     return flat
 
 
@@ -1541,13 +1544,17 @@ def _r6_micro_weight_args_h(fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b):
     followed by `out_b` as FP32. Derived from (and cached with) the cw list -> no extra D2H copy."""
     import numpy as np
     flat = _r6_micro_weight_args(fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b)
-    hit = _r6_wcache.get("h")
+    h_map = _r6_wcache.setdefault("h_map", {})
+    fkey = id(flat)
+    hit = h_map.get(fkey)
     if hit is not None and hit[0] is flat:
         return hit[1]
     u = np.asarray(flat[:-1], dtype=np.float32).astype(np.float16).view(np.uint16).astype(np.uint32)
     pk = ((u << 16) | u).astype(np.uint32).view(np.int32).tolist()
     args = pk + [flat[-1]]
-    _r6_wcache["h"] = (flat, args)
+    if len(h_map) >= 16:
+        h_map.pop(next(iter(h_map)))
+    h_map[fkey] = (flat, args)
     return args
 
 
