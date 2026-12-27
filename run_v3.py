@@ -661,7 +661,7 @@ def save_all_v3_figures(
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", type=str, default="/content/data")
+    parser.add_argument("--data-dir", type=str, default=os.environ.get("NWL_DATA_DIR", "data"))
     parser.add_argument("--out-dir", type=str, default="./results/v3_scientific_proof")
     parser.add_argument("--ckpt-dir", type=str, default="./checkpoints")
     parser.add_argument("--seeds", type=str, default="101,202,303")

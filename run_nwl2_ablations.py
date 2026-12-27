@@ -236,13 +236,14 @@ def summarize(runs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", default=os.environ.get("NWL_DATA_DIR", "/content/data"))
-    parser.add_argument("--out", default="/content/nwl2_ablations.json")
-    parser.add_argument("--save-dir", default="/content/nwl2_abl_ckpts")
+    parser.add_argument("--data-dir", default=os.environ.get("NWL_DATA_DIR", "data"))
+    parser.add_argument("--out", default="results/nwl2/nwl2_ablations.json")
+    parser.add_argument("--save-dir", default="checkpoints/nwl2_abl_ckpts")
     parser.add_argument("--seeds", default="101,202,303")
     parser.add_argument("--only", default="all")
     args = parser.parse_args()
 
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     os.makedirs(args.save_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     seeds = [int(s) for s in args.seeds.split(",")]

@@ -258,7 +258,7 @@ def main():
     if device.type == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}", flush=True)
 
-    data_dir = os.environ.get("NWL_DATA_DIR", "/content/data")
+    data_dir = os.environ.get("NWL_DATA_DIR", "data")
     fmnist = load_fashion_mnist(data_dir, device)
     cifar = load_cifar10(data_dir, device)
     shkspr = load_tiny_shakespeare(data_dir, device)
