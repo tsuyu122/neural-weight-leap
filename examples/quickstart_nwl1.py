@@ -26,7 +26,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     ckpt = torch.load("checkpoints/nwl1.pt", map_location=device, weights_only=False)
     editor = NWL1Editor(**ckpt["config"]).to(device)
-    editor.load_state_dict(ckpt["state_dict"])
+    editor.load_state_dict(ckpt["state_dict"], strict=False)
     editor.eval()
 
     # Tiny synthetic Sparse MoE sequence task

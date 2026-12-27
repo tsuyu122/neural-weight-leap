@@ -25,3 +25,4 @@ jobs:
         run: |
           python examples/quickstart_zeroshot.py
           python examples/quickstart_nwl1.py
+          python examples/quickstart_nwl2.py
