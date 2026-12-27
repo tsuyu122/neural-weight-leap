@@ -219,9 +219,10 @@ class NWL1Editor(nn.Module):
         nn.init.normal_(self.micro_out.weight, std=0.01)
         nn.init.zeros_(self.micro_out.bias)
 
-        # Learned global base step sizes for spectral (2D NorMuon) vs Adam-like paths
+        # Learned global base step sizes for spectral (2D NorMuon), low-rank (LoRA), and Adam-like paths
         self.log_lr_2d = nn.Parameter(torch.tensor(math.log(0.018)))
         self.log_lr_1d = nn.Parameter(torch.tensor(math.log(0.0025)))
+        self.log_lr_low_rank = nn.Parameter(torch.tensor(math.log(0.0035)))
 
     def forward_controllers(
         self,
@@ -281,11 +282,15 @@ class NWL1Editor(nn.Module):
         base_dir: torch.Tensor,     # [N]
         w_flat: torch.Tensor,       # [N]
         shape_scale: float = 1.0,
+        is_low_rank: bool = False,
     ) -> torch.Tensor:
         h = F.silu(self.micro_fc1(param_feat) * gamma + beta)
         h = F.silu(self.micro_fc2(h) + h)
         corr = self.micro_out(h).squeeze(-1)
-        base_lr = torch.exp(self.log_lr_2d if is_matrix_2d else self.log_lr_1d)
+        if is_low_rank and is_matrix_2d:
+            base_lr = torch.exp(self.log_lr_low_rank)
+        else:
+            base_lr = torch.exp(self.log_lr_2d if is_matrix_2d else self.log_lr_1d)
         step = -base_lr * shape_scale * step_mult * (g_base * base_dir + 0.25 * corr)
         return step - g_wd * base_lr * w_flat
 
@@ -363,6 +368,7 @@ class FastLiveNWL1Optimizer:
         use_triton: bool = True,
         use_batched_normuon: bool = True,
         quant_states: bool = True,
+        enable_leap: bool = True,
     ):
         self.model = model
         self.editor = editor
@@ -384,13 +390,16 @@ class FastLiveNWL1Optimizer:
 
         self.meta = extract_tensor_meta_v4(model)
         self.params = [p for p in model.parameters() if p.requires_grad]
-        # Triton Pass-2 operates in-place on contiguous FP32 weights; fall back cleanly for native BF16/FP16 params
+        self.enable_leap = bool(enable_leap)
+        # R5.1 Triton supports contiguous uniform FP32 or BF16 master weights; others fall back cleanly to PyTorch
+        all_fp32 = len(self.params) > 0 and all(p.dtype == torch.float32 and p.is_contiguous() for p in self.params)
+        all_bf16 = len(self.params) > 0 and all(p.dtype == torch.bfloat16 and p.is_contiguous() for p in self.params)
+        self._w_bf16 = all_bf16
         self.use_triton = (
             use_triton and use_batched_normuon and HAS_TRITON and (device.type == "cuda")
-            and all(p.dtype == torch.float32 and p.is_contiguous() for p in self.params)
+            and (all_fp32 or all_bf16)
         )
-        # FP16 quantized optimizer states (m1, m2, prev_dw, dw_ema, v_slow, accel) save ~43% state VRAM
-        # and eliminate register spilling in Triton Pass-2; master weights `w` and `v` remain FP32!
+        # FP16 quantized optimizer states save ~43% state VRAM and eliminate register spilling in Pass-2
         self.state_dtype = torch.float16 if (self.use_triton and quant_states) else torch.float32
         self.loss_tracker = GlobalLossTrackerV4(leap_k=8, total_steps=total_steps)
         self.h_global: Optional[torch.Tensor] = None
@@ -403,11 +412,15 @@ class FastLiveNWL1Optimizer:
         self.global_step = 0
 
         # Pre-allocate per-tensor base aspect scales on GPU (0-D tensor slices prevent Dynamo recompiles!)
-        self._base_scales_t = torch.tensor(
-            [(m["aspect_scale"] if m["is_muon_eligible"] else 1.0) for m in self.meta],
-            dtype=torch.float32,
-            device=device,
-        )
+        # Bake learned low-rank LR ratio (exp(log_lr_low_rank - log_lr_2d)) directly into base scales for R5.1!
+        lr_low_ratio = float(torch.exp(editor.log_lr_low_rank.detach() - editor.log_lr_2d.detach()).item())
+        base_scales = []
+        for m in self.meta:
+            sc = m["aspect_scale"] if m["is_muon_eligible"] else 1.0
+            if m["is_muon_eligible"] and m["is_low_rank"] > 0.5:
+                sc *= lr_low_ratio
+            base_scales.append(sc)
+        self._base_scales_t = torch.tensor(base_scales, dtype=torch.float32, device=device)
         self.shape_scales_t = self._base_scales_t * float(lr_mult)
 
         # Pre-compute static metadata tensor once on GPU
@@ -442,8 +455,8 @@ class FastLiveNWL1Optimizer:
             self._flat_v = torch.zeros(tot_el, dtype=torch.float32, device=device)
             self._flat_pdw = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
             self._flat_dema = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
-            self._flat_vs = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
-            self._flat_acc = torch.zeros(tot_el, dtype=self.state_dtype, device=device)
+            self._flat_vs = torch.zeros(tot_el, dtype=self.state_dtype, device=device) if self.enable_leap else None
+            self._flat_acc = torch.zeros(tot_el, dtype=self.state_dtype, device=device) if self.enable_leap else None
             off = 0
             for p in self.params:
                 n = p.numel()
@@ -454,8 +467,8 @@ class FastLiveNWL1Optimizer:
                     "row_v": None,
                     "prev_dw": self._flat_pdw[off:off + n],
                     "dw_ema": self._flat_dema[off:off + n],
-                    "v_slow": self._flat_vs[off:off + n],
-                    "accel": self._flat_acc[off:off + n],
+                    "v_slow": self._flat_vs[off:off + n] if self._flat_vs is not None else None,
+                    "accel": self._flat_acc[off:off + n] if self._flat_acc is not None else None,
                     "cos_prev": torch.zeros((), dtype=torch.float32, device=device),
                     "cos_ema": torch.zeros((), dtype=torch.float32, device=device),
                     "prev_dw_rms": torch.zeros((), dtype=torch.float32, device=device),
@@ -536,6 +549,88 @@ class FastLiveNWL1Optimizer:
         self.lr_mult = float(lr_mult)
         self.shape_scales_t.copy_(self._base_scales_t).mul_(self.lr_mult)
 
+    def state_dict(self) -> dict:
+        """Serialize full optimizer state (flat R5.1 buffers or per-tensor fallback) for clean resume."""
+        tracker_sd = {
+            k: getattr(self.loss_tracker, k)
+            for k in (
+                "step", "ema_short", "ema_long", "prev_loss", "vel_ema",
+                "prev_rel_vel", "var_ema", "best_loss", "accept_rate_ema",
+                "last_alpha", "avg_alpha_ema", "leap_k", "total_steps",
+            )
+        }
+        sd = {
+            "global_step": self.global_step,
+            "lr_mult": self.lr_mult,
+            "has_prev_step": self._has_prev_step,
+            "use_triton": self.use_triton,
+            "enable_leap": self.enable_leap,
+            "tracker": tracker_sd,
+            "h_global": None if self.h_global is None else self.h_global.detach().clone().cpu(),
+            "h_tensors": None if self.h_tensors is None else self.h_tensors.detach().clone().cpu(),
+            "prev_dw_rms_t": self._prev_dw_rms_t.detach().clone().cpu(),
+            "cos_prev_t": self._cos_prev_t.detach().clone().cpu(),
+            "cos_ema_t": self._cos_ema_t.detach().clone().cpu(),
+            "last_g_dw_sq": self._last_g_dw_sq.detach().clone().cpu(),
+            "steps": [st["step"] for st in self.states],
+        }
+        if self.use_triton:
+            sd["flat"] = {
+                "m1": self._flat_m1.detach().clone().cpu(),
+                "m2": self._flat_m2.detach().clone().cpu(),
+                "v": self._flat_v.detach().clone().cpu(),
+                "pdw": self._flat_pdw.detach().clone().cpu(),
+                "dema": self._flat_dema.detach().clone().cpu(),
+                "vs": None if self._flat_vs is None else self._flat_vs.detach().clone().cpu(),
+                "acc": None if self._flat_acc is None else self._flat_acc.detach().clone().cpu(),
+                "bmm_v": [vb.detach().clone().cpu() for vb in self._bmm_v_bufs],
+                "bmm_has_v": list(self._bmm_has_v),
+            }
+        else:
+            sd["per_tensor"] = [
+                {
+                    k: (None if st[k] is None else st[k].detach().clone().cpu())
+                    for k in ("m1", "m2", "v", "row_v", "prev_dw", "dw_ema", "v_slow", "accel", "cos_prev", "cos_ema", "prev_dw_rms")
+                }
+                for st in self.states
+            ]
+        return sd
+
+    @torch.no_grad()
+    def load_state_dict(self, sd: dict):
+        """Restore optimizer state saved by `state_dict()`."""
+        self.global_step = int(sd["global_step"])
+        self.set_lr_mult(float(sd["lr_mult"]))
+        self._has_prev_step = bool(sd["has_prev_step"])
+        for k, v in sd["tracker"].items():
+            setattr(self.loss_tracker, k, v)
+        self.h_global = None if sd["h_global"] is None else sd["h_global"].to(self.device)
+        self.h_tensors = None if sd["h_tensors"] is None else sd["h_tensors"].to(self.device)
+        self._prev_dw_rms_t.copy_(sd["prev_dw_rms_t"].to(self.device))
+        self._cos_prev_t.copy_(sd["cos_prev_t"].to(self.device))
+        self._cos_ema_t.copy_(sd["cos_ema_t"].to(self.device))
+        self._last_g_dw_sq.copy_(sd["last_g_dw_sq"].to(self.device))
+        for st, s_val in zip(self.states, sd["steps"]):
+            st["step"] = int(s_val)
+        if self.use_triton and "flat" in sd:
+            fl = sd["flat"]
+            self._flat_m1.copy_(fl["m1"].to(self.device, dtype=self.state_dtype))
+            self._flat_m2.copy_(fl["m2"].to(self.device, dtype=self.state_dtype))
+            self._flat_v.copy_(fl["v"].to(self.device))
+            self._flat_pdw.copy_(fl["pdw"].to(self.device, dtype=self.state_dtype))
+            self._flat_dema.copy_(fl["dema"].to(self.device, dtype=self.state_dtype))
+            if self._flat_vs is not None and fl["vs"] is not None:
+                self._flat_vs.copy_(fl["vs"].to(self.device, dtype=self.state_dtype))
+            if self._flat_acc is not None and fl["acc"] is not None:
+                self._flat_acc.copy_(fl["acc"].to(self.device, dtype=self.state_dtype))
+            for vb, src_vb in zip(self._bmm_v_bufs, fl["bmm_v"]):
+                vb.copy_(src_vb.to(self.device))
+            self._bmm_has_v = list(fl["bmm_has_v"])
+        elif "per_tensor" in sd:
+            for st, src in zip(self.states, sd["per_tensor"]):
+                for k, v in src.items():
+                    st[k] = None if v is None else v.to(self.device)
+
     @torch.no_grad()
     def step(self, loss_val: float, use_amp: bool = True) -> dict:
         """Apply ONE zero-sync NWL-1 step (full Triton Pass-1 + Batched BMM + Triton Pass-2 on CUDA!)."""
@@ -583,7 +678,7 @@ class FastLiveNWL1Optimizer:
                 self._w_ptrs, g_ptrs, self._bmm_g_ptrs,
                 self._flat_m1, self._flat_m2, self._flat_v,
                 self._p1_stats, inv_bc1_t, inv_bc2_t,
-                self.b1, self.b2, u_fp16=(self._amp_dtype == torch.float16),
+                self.b1, self.b2, u_fp16=(self._amp_dtype == torch.float16), w_bf16=self._w_bf16,
             )
 
             # Vectorized tensor dynamic features for ALL tensors in ONE op!
@@ -666,6 +761,7 @@ class FastLiveNWL1Optimizer:
                 inv_g_all, w_rms_all, self._inv_u_all,
                 inv_bc1_t, inv_bc2_t, inv_bcv_t,
                 has_prev=has_prev, u_fp16=(self._amp_dtype == torch.float16),
+                w_bf16=self._w_bf16, enable_leap=self.enable_leap,
             )
             self._has_prev_step = True
 
@@ -1078,6 +1174,8 @@ def train_nwl1_3stage(
     lr_meta: float = 1e-3,
     seed: int = 42,
     verbose: bool = True,
+    oracle_stage_a: bool = False,
+    late_decay_anchor: float = 0.0,
 ) -> Tuple[NWL1Editor, dict]:
     """
     Train NWL-1-110K on a multi-architecture proxy soup:
@@ -1160,20 +1258,47 @@ def train_nwl1_3stage(
         )
         im_loss = torch.zeros((), device=device)
         targets = []
-        # Teach cosine LR annealing in Stage A so NWL-1 learns internal long-horizon decay!
+        # Teach cosine LR annealing in Stage A; optionally use a 4-scale Synthetic Line-Search Oracle
+        # on the proxy's held-out val_func_loss to generate faster-converging target steps!
         prog_a = min(float(slot["step"]) / float(max(slot["horizon"], 1)), 1.0)
         cos_decay = 0.12 + 0.88 * 0.5 * (1.0 + math.cos(math.pi * prog_a))
+
+        oracle_mult = 1.0
+        if oracle_stage_a:
+            val_fl_a = slot["spec"].get("val_func_loss", slot["spec"]["func_loss"])
+            t_names_a = [n for n, p in mdl.named_parameters() if p.requires_grad]
+            f_dict_a = {n: p.detach() for n, p in mdl.named_parameters() if not p.requires_grad}
+            b_dict_a = dict(mdl.named_buffers())
+            base_d_a = {n: p.detach() for n, p in mdl.named_parameters() if p.requires_grad}
+            raw_tgts = []
+            for tid, (_, base_dir, wf, sc, is_2d) in enumerate(prepared):
+                is_lr = slot["meta"][tid]["is_low_rank"] > 0.5
+                tlr = (0.0035 if (is_lr and is_2d) else (0.018 if is_2d else 0.0025)) * cos_decay
+                raw_tgts.append((-tlr * sc * base_dir - (1e-4 * tlr) * wf).detach())
+            best_ol = float("inf")
+            with torch.no_grad():
+                for cand_m in (0.6, 1.0, 1.5, 2.2):
+                    cand_dict = {**f_dict_a, **b_dict_a}
+                    for n, p0, dt in zip(t_names_a, slot["params"], raw_tgts):
+                        cand_dict[n] = p0.detach() + (dt * cand_m).view_as(p0).to(p0.dtype)
+                    ol = float(val_fl_a(mdl, cand_dict, slot["step"] + 1).item())
+                    if math.isfinite(ol) and ol < best_ol:
+                        best_ol = ol
+                        oracle_mult = cand_m
+
         for tid, (pfeat, base_dir, wf, sc, is_2d) in enumerate(prepared):
+            is_lr = slot["meta"][tid]["is_low_rank"] > 0.5
             pred = editor.apply_micro_mlp(
                 pfeat, ctrl["gamma"][tid], ctrl["beta"][tid],
                 ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
                 is_matrix_2d=is_2d, base_dir=base_dir, w_flat=wf, shape_scale=sc,
+                is_low_rank=is_lr,
             )
-            # Auto-teach LoRA scale: thin low-rank adapters use conservative lr=0.004 instead of 0.018!
-            if slot["meta"][tid]["is_low_rank"] > 0.5:
-                tgt_lr = 0.004 * cos_decay
+            # Auto-teach LoRA scale via dedicated log_lr_low_rank (~0.0035) instead of 0.018!
+            if is_lr and is_2d:
+                tgt_lr = 0.0035 * cos_decay * oracle_mult
             else:
-                tgt_lr = (0.018 if is_2d else 0.0025) * cos_decay
+                tgt_lr = (0.018 if is_2d else 0.0025) * cos_decay * oracle_mult
             tgt = -tgt_lr * sc * base_dir - (1e-4 * tgt_lr) * wf
             denom = (tgt.pow(2).mean().detach() + 1e-10)
             im_loss = im_loss + F.mse_loss(pred, tgt) / denom
@@ -1228,8 +1353,18 @@ def train_nwl1_3stage(
             sim_total = warmup + random.randint(15, 60)
 
         if warmup > 0:
-            w_opt = torch.optim.AdamW([p for p in mdl.parameters() if p.requires_grad], lr=2e-3, weight_decay=1e-4)
+            # On-policy spectral warmup (NorMuon + Cosine) so Stage B sees true spectral trajectories!
+            from src.spectral import build_normuon_optimizer
+            w_opt = build_normuon_optimizer(mdl, muon_lr=0.018, adam_lr=0.0025, wd=1e-4, ns_steps=5)
+            base_w_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in w_opt.param_groups]
             for ws in range(1, warmup + 1):
+                prog_w = min(float(ws) / float(max(sim_total, 1)), 1.0)
+                c_mult = 0.12 + 0.88 * 0.5 * (1.0 + math.cos(math.pi * prog_w))
+                for g, blr in zip(w_opt.param_groups, base_w_lrs):
+                    if g.get("use_muon", False):
+                        g["muon_lr"] = blr * c_mult
+                    else:
+                        g["adam_lr"] = blr * c_mult
                 w_opt.zero_grad(set_to_none=True)
                 wl = sfn(mdl, ws)
                 wl.backward()
@@ -1278,10 +1413,12 @@ def train_nwl1_3stage(
             new_dict = {}
             new_pdw, new_dema = [], []
             for tid, (name, (pfeat, base_dir, wf, sc, is_2d)) in enumerate(zip(trainable_names, prepared)):
+                is_lr = meta[tid]["is_low_rank"] > 0.5
                 dw = editor.apply_micro_mlp(
                     pfeat, ctrl["gamma"][tid], ctrl["beta"][tid],
                     ctrl["g_base"][tid], ctrl["g_wd"][tid], ctrl["step_mult"][tid],
                     is_matrix_2d=is_2d, base_dir=base_dir, w_flat=wf, shape_scale=sc,
+                    is_low_rank=is_lr,
                 )
                 dw_t = dw.view_as(params_dict[name]).to(params_dict[name].dtype)
                 new_dict[name] = params_dict[name] + dw_t
@@ -1296,6 +1433,12 @@ def train_nwl1_3stage(
         final_full = {**frozen_dict, **params_dict, **buf_dict}
         meta_val = val_fl(mdl, final_full, warmup + unroll_steps + 1)
         rel_meta = (meta_val - l0_val) / (abs(l0_val) + 1e-4)
+        # Optional late-horizon decay anchor so aggressive Stage-B unrolls preserve smooth late-stage annealing
+        if late_decay_anchor > 0.0:
+            prog_b = min(float(warmup + unroll_steps) / float(max(sim_total, 1)), 1.0)
+            if prog_b > 0.60:
+                target_mult = 0.12 + 0.88 * 0.5 * (1.0 + math.cos(math.pi * prog_b))
+                rel_meta = rel_meta + late_decay_anchor * ((ctrl["step_mult"].mean() - target_mult) ** 2)
         if torch.isfinite(rel_meta):
             rel_meta.backward()
             torch.nn.utils.clip_grad_norm_(editor.parameters(), 1.0)

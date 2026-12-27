@@ -1,0 +1,20 @@
+{
+  "config": {
+    "h_global": 64,
+    "d_tensor": 192,
+    "n_blocks": 2,
+    "n_heads": 6,
+    "h_micro": 12,
+    "use_cautious": false,
+    "use_spectral_cond": true,
+    "scale_invariant_meta": true,
+    "scale_corr": true,
+    "init_lr_2d": 0.022,
+    "init_lr_low_rank": 0.0035,
+    "init_lr_1d": 0.0025
+  },
+  "n_params": 1004656,
+  "name": "NWL26_sc_022_b240",
+  "train_sec": 499.3,
+  "resets": 1
+}

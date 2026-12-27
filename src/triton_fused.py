@@ -49,9 +49,13 @@ def batched_polar_express(G_batch: torch.Tensor, steps: int = 5) -> torch.Tensor
     if X.size(1) > X.size(2):
         X = X.transpose(1, 2).contiguous()
         transposed = True
-    # Avoid allocating a full FP32 copy of X; reduce norm directly in FP32
+    # Avoid allocating a full FP32 copy of X; guard FP16 overflow (+inf * 0 = NaN) on zero-grad matrices
     norms = torch.linalg.vector_norm(X.reshape(X.size(0), -1), dim=1, dtype=torch.float32).view(-1, 1, 1)
-    X = X * (1.0 / (norms * 1.01 + 1e-6)).to(dtype)
+    inv_n = torch.where(norms > 1e-12, 1.0 / (norms * 1.01 + 1e-6), torch.zeros_like(norms))
+    if dtype == torch.float16:
+        X = (X.float() * inv_n).to(dtype)
+    else:
+        X = X * inv_n.to(dtype)
     n_iter = min(steps, len(POLAR_EXPRESS_COEFFS))
     A = torch.empty((X.size(0), X.size(1), X.size(1)), dtype=dtype, device=X.device)
     B_mat = torch.empty_like(A)
@@ -88,12 +92,17 @@ def batched_normuon_group_inplace(
         V_b.mul_(beta2).add_(row_sq, alpha=1.0 - beta2)
     else:
         V_b.copy_(row_sq)
-    step_scale = torch.rsqrt(V_b.clamp_min(1e-10)).to(u_dtype)
-    torch.mul(U_b, step_scale, out=U_out)
+    step_scale = torch.where(V_b > 1e-12, torch.rsqrt(V_b.clamp_min(1e-10)), torch.zeros_like(V_b))
+    if u_dtype == torch.float16:
+        U_out.copy_((U_b.float() * step_scale).to(u_dtype))
+    else:
+        torch.mul(U_b, step_scale.to(u_dtype), out=U_out)
     orig_rms = torch.sqrt(row_sq.mean(dim=1, keepdim=True) + 1e-12)
     new_rms = torch.sqrt((U_out * U_out).mean(dim=(1, 2), keepdim=True, dtype=torch.float32) + 1e-12)
-    U_out.mul_((orig_rms / new_rms.clamp_min(1e-8)).to(u_dtype))
-    return (1.0 / orig_rms.clamp_min(1e-6)).view(-1)
+    rms_ratio = torch.where(orig_rms > 1e-10, orig_rms / new_rms.clamp_min(1e-8), torch.zeros_like(orig_rms)).clamp(0.0, 1e3)
+    U_out.mul_(rms_ratio.to(u_dtype))
+    inv_u = torch.where(orig_rms > 1e-10, 1.0 / orig_rms.clamp_min(1e-6), torch.zeros_like(orig_rms)).view(-1)
+    return torch.nan_to_num(inv_u, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 @torch.no_grad()
@@ -475,6 +484,7 @@ if HAS_TRITON:
         b1, b2,
         STATE_FP16: tl.constexpr,
         U_FP16: tl.constexpr,
+        W_BF16: tl.constexpr,
         BLOCK: tl.constexpr,
     ):
         bid = tl.program_id(0)
@@ -489,7 +499,10 @@ if HAS_TRITON:
         w_addr = tl.load(w_ptrs_ptr + tid)
         inv_bc1 = tl.load(inv_bc1_ptr + tid)
 
-        w_base = w_addr.to(tl.pointer_type(tl.float32))
+        if W_BF16:
+            w_base = w_addr.to(tl.pointer_type(tl.bfloat16))
+        else:
+            w_base = w_addr.to(tl.pointer_type(tl.float32))
         g_base = g_addr.to(tl.pointer_type(tl.float32))
 
         ar = tl.arange(0, BLOCK)
@@ -555,6 +568,8 @@ if HAS_TRITON:
         HAS_PREV: tl.constexpr,
         STATE_FP16: tl.constexpr,
         U_FP16: tl.constexpr,
+        W_BF16: tl.constexpr,
+        ENABLE_LEAP: tl.constexpr,
         BLOCK: tl.constexpr,
     ):
         bid = tl.program_id(0)
@@ -569,7 +584,10 @@ if HAS_TRITON:
         w_addr = tl.load(w_ptrs_ptr + tid)
         u_addr = tl.load(u_ptrs_ptr + tid)
 
-        w_base = w_addr.to(tl.pointer_type(tl.float32))
+        if W_BF16:
+            w_base = w_addr.to(tl.pointer_type(tl.bfloat16))
+        else:
+            w_base = w_addr.to(tl.pointer_type(tl.float32))
         g_base = g_addr.to(tl.pointer_type(tl.float32))
 
         ar = tl.arange(0, BLOCK)
@@ -693,36 +711,43 @@ if HAS_TRITON:
         dw = tl.where(mask & (dw == dw), dw, 0.0)
         dw = tl.minimum(tl.maximum(dw, -1e4), 1e4)
 
-        tl.store(w_base + loc_offs, w + dw, mask=mask)
+        if W_BF16:
+            tl.store(w_base + loc_offs, (w + dw).to(tl.bfloat16), mask=mask)
+        else:
+            tl.store(w_base + loc_offs, w + dw, mask=mask)
         c_base = cos_stats_ptr + tid * 5
         tl.atomic_add(c_base + 0, tl.sum(dw * dw, axis=0))
 
         if HAS_PREV:
             pdw = tl.load(flat_pdw_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
             dema = tl.load(flat_dema_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
-            vs = tl.load(flat_vs_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
             tl.atomic_add(c_base + 1, tl.sum(dw * pdw, axis=0))
             tl.atomic_add(c_base + 2, tl.sum(pdw * pdw, axis=0))
             tl.atomic_add(c_base + 3, tl.sum(dw * dema, axis=0))
             tl.atomic_add(c_base + 4, tl.sum(dema * dema, axis=0))
-            new_acc = dw - pdw
             new_dema = 0.85 * dema + 0.15 * dw
-            new_vs = 0.94 * vs + 0.06 * dw
+            if ENABLE_LEAP:
+                vs = tl.load(flat_vs_ptr + flt_offs, mask=mask, other=0.0).to(tl.float32)
+                new_acc = dw - pdw
+                new_vs = 0.94 * vs + 0.06 * dw
         else:
-            new_acc = tl.zeros((BLOCK,), dtype=tl.float32)
             new_dema = dw
-            new_vs = dw
+            if ENABLE_LEAP:
+                new_acc = tl.zeros((BLOCK,), dtype=tl.float32)
+                new_vs = dw
 
         if STATE_FP16:
-            tl.store(flat_acc_ptr + flt_offs, new_acc.to(tl.float16), mask=mask)
             tl.store(flat_dema_ptr + flt_offs, new_dema.to(tl.float16), mask=mask)
-            tl.store(flat_vs_ptr + flt_offs, new_vs.to(tl.float16), mask=mask)
             tl.store(flat_pdw_ptr + flt_offs, dw.to(tl.float16), mask=mask)
+            if ENABLE_LEAP:
+                tl.store(flat_acc_ptr + flt_offs, new_acc.to(tl.float16), mask=mask)
+                tl.store(flat_vs_ptr + flt_offs, new_vs.to(tl.float16), mask=mask)
         else:
-            tl.store(flat_acc_ptr + flt_offs, new_acc, mask=mask)
             tl.store(flat_dema_ptr + flt_offs, new_dema, mask=mask)
-            tl.store(flat_vs_ptr + flt_offs, new_vs, mask=mask)
             tl.store(flat_pdw_ptr + flt_offs, dw, mask=mask)
+            if ENABLE_LEAP:
+                tl.store(flat_acc_ptr + flt_offs, new_acc, mask=mask)
+                tl.store(flat_vs_ptr + flt_offs, new_vs, mask=mask)
 
 
 @torch.no_grad()
@@ -731,7 +756,7 @@ def triton_flat_pass1_moments_stats(
     w_ptrs: torch.Tensor, g_ptrs: torch.Tensor, bmm_out_ptrs: torch.Tensor,
     flat_m1: torch.Tensor, flat_m2: torch.Tensor, flat_v: torch.Tensor,
     stats_out: torch.Tensor, inv_bc1_t: torch.Tensor, inv_bc2_t: torch.Tensor,
-    b1: float, b2: float, u_fp16: bool = True,
+    b1: float, b2: float, u_fp16: bool = True, w_bf16: bool = False,
 ) -> bool:
     if not (HAS_TRITON and flat_m1.is_cuda):
         return False
@@ -739,7 +764,7 @@ def triton_flat_pass1_moments_stats(
     _triton_flat_pass1_kernel[(b1_tid.numel(),)](
         b1_tid, b1_loc, b1_flt, t_numels, w_ptrs, g_ptrs, bmm_out_ptrs,
         flat_m1, flat_m2, flat_v, stats_out, inv_bc1_t, inv_bc2_t,
-        b1, b2, STATE_FP16=state_fp16, U_FP16=u_fp16, BLOCK=1024, num_warps=4,
+        b1, b2, STATE_FP16=state_fp16, U_FP16=u_fp16, W_BF16=w_bf16, BLOCK=1024, num_warps=4,
     )
     return True
 
@@ -749,7 +774,7 @@ def triton_flat_pass2_micro_update(
     b2_tid: torch.Tensor, b2_loc: torch.Tensor, b2_flt: torch.Tensor, t_numels: torch.Tensor,
     w_ptrs: torch.Tensor, g_ptrs: torch.Tensor, u_ptrs: torch.Tensor,
     flat_m1: torch.Tensor, flat_m2: torch.Tensor, flat_v: torch.Tensor,
-    flat_pdw: torch.Tensor, flat_dema: torch.Tensor, flat_vs: torch.Tensor, flat_acc: torch.Tensor,
+    flat_pdw: torch.Tensor, flat_dema: torch.Tensor, flat_vs: Optional[torch.Tensor], flat_acc: Optional[torch.Tensor],
     cos_stats_out: torch.Tensor,
     fc1_w: torch.Tensor, fc1_b: torch.Tensor,
     fc2_w: torch.Tensor, fc2_b: torch.Tensor,
@@ -759,22 +784,24 @@ def triton_flat_pass2_micro_update(
     lr_2d: torch.Tensor, lr_1d: torch.Tensor, shape_scales: torch.Tensor,
     inv_g_all: torch.Tensor, w_rms_all: torch.Tensor, inv_u_all: torch.Tensor,
     inv_bc1_t: torch.Tensor, inv_bc2_t: torch.Tensor, inv_bcv_t: torch.Tensor,
-    has_prev: bool, u_fp16: bool,
+    has_prev: bool, u_fp16: bool, w_bf16: bool = False, enable_leap: bool = True,
 ) -> bool:
     if not (HAS_TRITON and flat_m1.is_cuda):
         return False
     state_fp16 = (flat_pdw.dtype == torch.float16)
     blk = 256 if state_fp16 else 512
     warps = 4 if state_fp16 else 8
+    vs_arg = flat_vs if (enable_leap and flat_vs is not None) else flat_pdw
+    acc_arg = flat_acc if (enable_leap and flat_acc is not None) else flat_pdw
     _triton_flat_pass2_kernel[(b2_tid.numel(),)](
         b2_tid, b2_loc, b2_flt, t_numels, w_ptrs, g_ptrs, u_ptrs,
-        flat_m1, flat_m2, flat_v, flat_pdw, flat_dema, flat_vs, flat_acc,
+        flat_m1, flat_m2, flat_v, flat_pdw, flat_dema, vs_arg, acc_arg,
         cos_stats_out,
         fc1_w, fc1_b, fc2_w, fc2_b, out_w, out_b,
         gamma_all, beta_all, g_base_all, g_wd_all, step_mult_all,
         lr_2d, lr_1d, shape_scales, inv_g_all, w_rms_all, inv_u_all,
         inv_bc1_t, inv_bc2_t, inv_bcv_t,
-        HAS_PREV=has_prev, STATE_FP16=state_fp16, U_FP16=u_fp16,
-        BLOCK=blk, num_warps=warps,
+        HAS_PREV=has_prev, STATE_FP16=state_fp16, U_FP16=u_fp16, W_BF16=w_bf16,
+        ENABLE_LEAP=enable_leap, BLOCK=blk, num_warps=warps,
     )
     return True

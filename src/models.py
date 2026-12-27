@@ -156,6 +156,27 @@ class ResNetTiny(nn.Module):
         return self.head(self.head_ln(x))
 
 
+class ResNetProxy(nn.Module):
+    """~440K param GroupNorm ResNet proxy for FashionMNIST (1x28x28, 10 classes)."""
+    def __init__(self, num_classes: int = 10):
+        super().__init__()
+        self.stem = nn.Conv2d(1, 32, 3, padding=1, bias=False)
+        self.stem_gn = nn.GroupNorm(8, 32)
+        self.layer1 = nn.Sequential(GNResBlock(32, 32, 1), GNResBlock(32, 32, 1))
+        self.layer2 = nn.Sequential(GNResBlock(32, 64, 2), GNResBlock(64, 64, 1))
+        self.layer3 = nn.Sequential(GNResBlock(64, 96, 2))
+        self.head_ln = nn.LayerNorm(96)
+        self.head = nn.Linear(96, num_classes)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = F.gelu(self.stem_gn(self.stem(x)))
+        x = self.layer1(x)
+        x = self.layer2(x)
+        x = self.layer3(x)
+        x = x.mean(dim=(2, 3))
+        return self.head(self.head_ln(x))
+
+
 # ==============================================================================
 # 4. YOCO (You Only Cache Once) Decoder-Decoder Language Model
 #    Self-Decoder (Sliding-Window Causal Attention) -> Single Shared KV Cache

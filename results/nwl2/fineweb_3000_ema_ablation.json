@@ -1,0 +1,179 @@
+{
+  "gpu": "Tesla T4",
+  "results": {
+    "normuon_ema_018_25": {
+      "label": "normuon_ema_018_25",
+      "end_val_loss": 4.5599,
+      "end_val_ppl": 95.57,
+      "wall_sec": 716.2,
+      "ms_per_step": 238.72,
+      "curve": [
+        {
+          "step": 0,
+          "wall_sec": 0.0,
+          "val_loss": 10.8842,
+          "val_ppl": 53325.54
+        },
+        {
+          "step": 250,
+          "wall_sec": 58.0,
+          "val_loss": 6.0709,
+          "val_ppl": 433.09
+        },
+        {
+          "step": 500,
+          "wall_sec": 117.7,
+          "val_loss": 5.5971,
+          "val_ppl": 269.64
+        },
+        {
+          "step": 750,
+          "wall_sec": 177.2,
+          "val_loss": 5.3817,
+          "val_ppl": 217.39
+        },
+        {
+          "step": 1000,
+          "wall_sec": 236.7,
+          "val_loss": 5.2421,
+          "val_ppl": 189.06
+        },
+        {
+          "step": 1250,
+          "wall_sec": 296.6,
+          "val_loss": 5.0825,
+          "val_ppl": 161.18
+        },
+        {
+          "step": 1500,
+          "wall_sec": 356.4,
+          "val_loss": 4.9694,
+          "val_ppl": 143.94
+        },
+        {
+          "step": 1750,
+          "wall_sec": 416.1,
+          "val_loss": 4.85,
+          "val_ppl": 127.74
+        },
+        {
+          "step": 2000,
+          "wall_sec": 476.5,
+          "val_loss": 4.7585,
+          "val_ppl": 116.58
+        },
+        {
+          "step": 2250,
+          "wall_sec": 536.6,
+          "val_loss": 4.688,
+          "val_ppl": 108.64
+        },
+        {
+          "step": 2500,
+          "wall_sec": 596.5,
+          "val_loss": 4.6267,
+          "val_ppl": 102.17
+        },
+        {
+          "step": 2750,
+          "wall_sec": 656.2,
+          "val_loss": 4.5879,
+          "val_ppl": 98.29
+        },
+        {
+          "step": 3000,
+          "wall_sec": 716.2,
+          "val_loss": 4.5599,
+          "val_ppl": 95.57
+        }
+      ]
+    },
+    "normuon_ema_022_25_wd1e4": {
+      "label": "normuon_ema_022_25_wd1e4",
+      "end_val_loss": 4.6138,
+      "end_val_ppl": 100.86,
+      "wall_sec": 715.8,
+      "ms_per_step": 238.6,
+      "curve": [
+        {
+          "step": 0,
+          "wall_sec": 0.0,
+          "val_loss": 10.8842,
+          "val_ppl": 53325.54
+        },
+        {
+          "step": 250,
+          "wall_sec": 59.9,
+          "val_loss": 6.0493,
+          "val_ppl": 423.83
+        },
+        {
+          "step": 500,
+          "wall_sec": 119.6,
+          "val_loss": 5.6108,
+          "val_ppl": 273.37
+        },
+        {
+          "step": 750,
+          "wall_sec": 179.3,
+          "val_loss": 5.3769,
+          "val_ppl": 216.35
+        },
+        {
+          "step": 1000,
+          "wall_sec": 239.0,
+          "val_loss": 5.2171,
+          "val_ppl": 184.4
+        },
+        {
+          "step": 1250,
+          "wall_sec": 298.7,
+          "val_loss": 5.0718,
+          "val_ppl": 159.45
+        },
+        {
+          "step": 1500,
+          "wall_sec": 358.4,
+          "val_loss": 4.9659,
+          "val_ppl": 143.43
+        },
+        {
+          "step": 1750,
+          "wall_sec": 417.9,
+          "val_loss": 4.8576,
+          "val_ppl": 128.72
+        },
+        {
+          "step": 2000,
+          "wall_sec": 477.5,
+          "val_loss": 4.7739,
+          "val_ppl": 118.38
+        },
+        {
+          "step": 2250,
+          "wall_sec": 537.1,
+          "val_loss": 4.7155,
+          "val_ppl": 111.66
+        },
+        {
+          "step": 2500,
+          "wall_sec": 596.6,
+          "val_loss": 4.6695,
+          "val_ppl": 106.65
+        },
+        {
+          "step": 2750,
+          "wall_sec": 656.2,
+          "val_loss": 4.6426,
+          "val_ppl": 103.82
+        },
+        {
+          "step": 3000,
+          "wall_sec": 715.8,
+          "val_loss": 4.6138,
+          "val_ppl": 100.86
+        }
+      ]
+    }
+  }
+}
