@@ -1,0 +1,125 @@
+{
+  "gpu": "Tesla T4",
+  "benchmarks": {
+    "YOCO-Medium-13.5M": {
+      "AdamW": {
+        "total_ms": 29.44,
+        "fwd_bwd_ms": 24.42,
+        "opt_ms": 5.02,
+        "peak_vram_mb": 525.0
+      },
+      "NorMuon_5st": {
+        "total_ms": 78.18,
+        "fwd_bwd_ms": 24.25,
+        "opt_ms": 53.93,
+        "peak_vram_mb": 475.5
+      },
+      "NWL1_R5_FP16_5st": {
+        "total_ms": 44.46,
+        "fwd_bwd_ms": 24.71,
+        "opt_ms": 19.76,
+        "peak_vram_mb": 683.3
+      },
+      "NWL1_R5_FP16_3st": {
+        "total_ms": 40.46,
+        "fwd_bwd_ms": 23.73,
+        "opt_ms": 16.72,
+        "peak_vram_mb": 682.3
+      }
+    },
+    "SparseMoE-Large-14.4M": {
+      "AdamW": {
+        "total_ms": 123.52,
+        "fwd_bwd_ms": 119.56,
+        "opt_ms": 3.97,
+        "peak_vram_mb": 212.8
+      },
+      "NorMuon_5st": {
+        "total_ms": 270.36,
+        "fwd_bwd_ms": 119.42,
+        "opt_ms": 150.94,
+        "peak_vram_mb": 182.2
+      },
+      "NWL1_R5_FP16_5st": {
+        "total_ms": 134.56,
+        "fwd_bwd_ms": 117.71,
+        "opt_ms": 16.85,
+        "peak_vram_mb": 310.2
+      },
+      "NWL1_R5_FP16_3st": {
+        "total_ms": 142.48,
+        "fwd_bwd_ms": 124.64,
+        "opt_ms": 17.84,
+        "peak_vram_mb": 310.2
+      }
+    },
+    "Qwen25-3B-LoRA-504tensors": {
+      "AdamW": {
+        "opt_ms": 10.19,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      },
+      "NorMuon_5st": {
+        "opt_ms": 785.37,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      },
+      "NWL1_R5_FP16_5st": {
+        "opt_ms": 43.28,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      },
+      "NWL1_R5_FP16_3st": {
+        "opt_ms": 36.82,
+        "n_tensors": 504,
+        "n_params_M": 29.93
+      }
+    }
+  },
+  "phase_breakdown_r5": {
+    "YOCO-Medium-13.5M": {
+      "1. Triton Flat Pass-1 (+g_nes pack)": {
+        "ms": 1.87,
+        "pct": 9.2
+      },
+      "2. Vectorized Stats + Sync": {
+        "ms": 0.78,
+        "pct": 3.8
+      },
+      "3. Cross-Layer Controller (GRU+Attn)": {
+        "ms": 1.32,
+        "pct": 6.5
+      },
+      "4. Zero-Copy baddbmm Polar-Express": {
+        "ms": 9.34,
+        "pct": 45.7
+      },
+      "5. Triton Flat Pass-2 (1 launch)": {
+        "ms": 7.13,
+        "pct": 34.9
+      }
+    },
+    "SparseMoE-Large-14.4M": {
+      "1. Triton Flat Pass-1 (+g_nes pack)": {
+        "ms": 2.0,
+        "pct": 11.3
+      },
+      "2. Vectorized Stats + Sync": {
+        "ms": 0.92,
+        "pct": 5.2
+      },
+      "3. Cross-Layer Controller (GRU+Attn)": {
+        "ms": 1.67,
+        "pct": 9.4
+      },
+      "4. Zero-Copy baddbmm Polar-Express": {
+        "ms": 8.06,
+        "pct": 45.6
+      },
+      "5. Triton Flat Pass-2 (1 launch)": {
+        "ms": 5.04,
+        "pct": 28.5
+      }
+    }
+  }
+}

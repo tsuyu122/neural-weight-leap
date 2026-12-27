@@ -29,6 +29,7 @@ from src.spectral import normuon_direction, safe_aspect_scale
 from src.triton_fused import (
     HAS_TRITON,
     batched_normuon_directions,
+    batched_normuon_group_inplace,
     build_flat_block_map,
     triton_flat_pass1_moments_stats,
     triton_flat_pass2_micro_update,
@@ -498,6 +499,37 @@ class FastLiveNWL1Optimizer:
                 bmm_map[(r, c)].append(tid)
         self._bmm_groups = list(bmm_map.values())
 
+        # Round 5: Pre-allocate contiguous BMM group buffers & static pointer tables on CUDA!
+        self._has_native_bf16 = (device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8)
+        self._amp_dtype = torch.bfloat16 if self._has_native_bf16 else torch.float16
+        self._bmm_g_bufs: List[torch.Tensor] = []
+        self._bmm_u_bufs: List[torch.Tensor] = []
+        self._bmm_v_bufs: List[torch.Tensor] = []
+        self._bmm_tids_t: List[torch.Tensor] = []
+        self._bmm_has_v: List[bool] = []
+        bmm_g_ptr_list = [0] * n_t
+        bmm_u_ptr_list = [0] * n_t
+        if self.use_triton and self._bmm_groups:
+            for grp in self._bmm_groups:
+                p0 = self.params[grp[0]]
+                r = p0.shape[0]
+                c = int(p0.numel() // r)
+                B_g = len(grp)
+                g_buf = torch.zeros((B_g, r, c), dtype=self._amp_dtype, device=device)
+                u_buf = torch.zeros((B_g, r, c), dtype=self._amp_dtype, device=device)
+                v_buf = torch.zeros((B_g, r, 1), dtype=torch.float32, device=device)
+                self._bmm_g_bufs.append(g_buf)
+                self._bmm_u_bufs.append(u_buf)
+                self._bmm_v_bufs.append(v_buf)
+                self._bmm_tids_t.append(torch.tensor(grp, dtype=torch.long, device=device))
+                self._bmm_has_v.append(False)
+                for k, tid in enumerate(grp):
+                    bmm_g_ptr_list[tid] = g_buf[k].data_ptr()
+                    bmm_u_ptr_list[tid] = u_buf[k].data_ptr()
+        self._bmm_g_ptrs = torch.tensor(bmm_g_ptr_list, dtype=torch.int64, device=device)
+        self._bmm_u_ptrs = torch.tensor(bmm_u_ptr_list, dtype=torch.int64, device=device)
+        self._inv_u_all = torch.ones(n_t, dtype=torch.float32, device=device)
+
     @torch.no_grad()
     def set_lr_mult(self, lr_mult: float):
         """Dynamically adjust global LR multiplier in-place (zero Dynamo recompile!)."""
@@ -548,9 +580,10 @@ class FastLiveNWL1Optimizer:
 
             triton_flat_pass1_moments_stats(
                 self._b1_tid, self._b1_loc, self._b1_flt, self._t_numels,
-                self._w_ptrs, g_ptrs,
+                self._w_ptrs, g_ptrs, self._bmm_g_ptrs,
                 self._flat_m1, self._flat_m2, self._flat_v,
-                self._p1_stats, inv_bc1_t, self.b1, self.b2,
+                self._p1_stats, inv_bc1_t, inv_bc2_t,
+                self.b1, self.b2, u_fp16=(self._amp_dtype == torch.float16),
             )
 
             # Vectorized tensor dynamic features for ALL tensors in ONE op!
@@ -587,41 +620,19 @@ class FastLiveNWL1Optimizer:
             self.last_leap_scale = ctrl["leap_scale"].detach()
             self.last_leap_accel = ctrl["leap_accel"].detach()
 
-            # Pass 1.5: Pre-grouped Batched baddbmm Polar-Express NorMuon (native FP16/BF16 Tensor Cores!)
-            u_norm_list: List[Optional[torch.Tensor]] = [None] * n_t
-            inv_u_list: List[Optional[torch.Tensor]] = [None] * n_t
-            if self.use_batched_normuon and self._bmm_groups:
-                g_2d_list: List[Optional[torch.Tensor]] = [None] * n_t
-                rv_list = [st["row_v"] for st in self.states]
-                for grp in self._bmm_groups:
-                    for tid in grp:
-                        if g_ptr_list[tid] != 0:
-                            p = self.params[tid]
-                            st = self.states[tid]
-                            g_nes = p.grad.detach().to(amp_dtype) + st["m2"].to(amp_dtype) * (0.95 * bc2_l[tid])
-                            g_2d_list[tid] = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
-                u_norm_list, new_rv_list, inv_u_list = batched_normuon_directions(
-                    g_2d_list, rv_list, beta2=0.95, steps=self.ns_steps,
-                    precomputed_groups=self._bmm_groups, return_inv_rms=True,
+            # Pass 1.5 (Round 5): Zero-stack in-place Batched baddbmm Polar-Express NorMuon!
+            # G_b was ALREADY filled inside Flat Pass-1; U_b writes into static _bmm_u_ptrs!
+            for g_idx in range(len(self._bmm_groups)):
+                inv_u_b = batched_normuon_group_inplace(
+                    self._bmm_g_bufs[g_idx],
+                    self._bmm_v_bufs[g_idx],
+                    self._bmm_u_bufs[g_idx],
+                    beta2=0.95,
+                    steps=self.ns_steps,
+                    has_row_v=self._bmm_has_v[g_idx],
                 )
-                for st, nrv in zip(self.states, new_rv_list):
-                    st["row_v"] = nrv
-
-            u_keep = []
-            u_ptr_list = []
-            inv_u_vals = []
-            for tid in range(n_t):
-                u = u_norm_list[tid]
-                if u is not None:
-                    uc = u.contiguous()
-                    u_keep.append(uc)
-                    u_ptr_list.append(uc.data_ptr())
-                    inv_u_vals.append(inv_u_list[tid])
-                else:
-                    u_ptr_list.append(0)
-                    inv_u_vals.append(self._one_t)
-            u_ptrs = torch.tensor(u_ptr_list, dtype=torch.int64, device=self.device)
-            inv_u_all = torch.stack(inv_u_vals)
+                self._bmm_has_v[g_idx] = True
+                self._inv_u_all.index_copy_(0, self._bmm_tids_t[g_idx], inv_u_b)
 
             fc1_w = self.editor.micro_fc1.weight.detach().contiguous()
             fc1_b = self.editor.micro_fc1.bias.detach().contiguous()
@@ -632,12 +643,12 @@ class FastLiveNWL1Optimizer:
             lr_2d = torch.exp(self.editor.log_lr_2d)
             lr_1d = torch.exp(self.editor.log_lr_1d)
 
-            # Pass 2: ONE single global Triton launch across ALL tensors!
+            # Pass 2: ONE single global Triton launch across ALL tensors (static _bmm_u_ptrs)!
             self._p2_cos_stats.zero_()
             has_prev = self._has_prev_step
             triton_flat_pass2_micro_update(
                 self._b2_tid, self._b2_loc, self._b2_flt, self._t_numels,
-                self._w_ptrs, g_ptrs, u_ptrs,
+                self._w_ptrs, g_ptrs, self._bmm_u_ptrs,
                 self._flat_m1, self._flat_m2, self._flat_v,
                 self._flat_pdw, self._flat_dema, self._flat_vs, self._flat_acc,
                 self._p2_cos_stats,
@@ -645,9 +656,9 @@ class FastLiveNWL1Optimizer:
                 ctrl["gamma"].contiguous(), ctrl["beta"].contiguous(),
                 ctrl["g_base"].contiguous(), ctrl["g_wd"].contiguous(), ctrl["step_mult"].contiguous(),
                 lr_2d, lr_1d, self.shape_scales_t,
-                inv_g_all, w_rms_all, inv_u_all,
+                inv_g_all, w_rms_all, self._inv_u_all,
                 inv_bc1_t, inv_bc2_t, inv_bcv_t,
-                has_prev=has_prev, u_fp16=(amp_dtype == torch.float16),
+                has_prev=has_prev, u_fp16=(self._amp_dtype == torch.float16),
             )
             self._has_prev_step = True
 

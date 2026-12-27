@@ -70,6 +70,35 @@ def batched_polar_express(G_batch: torch.Tensor, steps: int = 5) -> torch.Tensor
 
 
 @torch.no_grad()
+def batched_normuon_group_inplace(
+    G_b: torch.Tensor,
+    V_b: torch.Tensor,
+    U_out: torch.Tensor,
+    beta2: float = 0.95,
+    steps: int = 5,
+    has_row_v: bool = True,
+) -> torch.Tensor:
+    """
+    Zero-stack in-place Batched Polar-Express NorMuon for ONE pre-packed shape group `(B, r, c)`.
+    Writes normalized direction directly into pre-allocated `U_out` (so static `_u_ptrs` stay valid!)
+    and updates persistent `V_b` in-place. Returns 1-D `inv_u` `[B]` in FP32.
+    """
+    U_b = batched_polar_express(G_b, steps=steps)
+    u_dtype = U_b.dtype
+    row_sq = (U_b * U_b).mean(dim=2, keepdim=True, dtype=torch.float32)
+    if has_row_v:
+        V_b.mul_(beta2).add_(row_sq, alpha=1.0 - beta2)
+    else:
+        V_b.copy_(row_sq)
+    step_scale = torch.rsqrt(V_b.clamp_min(1e-10)).to(u_dtype)
+    torch.mul(U_b, step_scale, out=U_out)
+    orig_rms = torch.sqrt(row_sq.mean(dim=1, keepdim=True) + 1e-12)
+    new_rms = torch.sqrt((U_out * U_out).mean(dim=(1, 2), keepdim=True, dtype=torch.float32) + 1e-12)
+    U_out.mul_((orig_rms / new_rms.clamp_min(1e-8)).to(u_dtype))
+    return (1.0 / orig_rms.clamp_min(1e-6)).view(-1)
+
+
+@torch.no_grad()
 def batched_normuon_directions(
     g_2d_list: List[Optional[torch.Tensor]],
     row_var_list: List[Optional[torch.Tensor]],
@@ -440,12 +469,14 @@ if HAS_TRITON:
     @triton.jit
     def _triton_flat_pass1_kernel(
         block_tid_ptr, block_loc_ptr, block_flt_ptr, tensor_n_ptr,
-        w_ptrs_ptr, g_ptrs_ptr,
+        w_ptrs_ptr, g_ptrs_ptr, bmm_out_ptrs_ptr,
         flat_m1_ptr, flat_m2_ptr, flat_v_ptr,
         stats_ptr,       # [n_t, 5] fp32
         inv_bc1_ptr,     # [n_t] fp32
+        inv_bc2_ptr,     # [n_t] fp32
         b1, b2,
         STATE_FP16: tl.constexpr,
+        U_FP16: tl.constexpr,
         BLOCK: tl.constexpr,
     ):
         bid = tl.program_id(0)
@@ -485,6 +516,18 @@ if HAS_TRITON:
             tl.store(flat_m1_ptr + flt_offs, m1, mask=mask)
             tl.store(flat_m2_ptr + flt_offs, m2, mask=mask)
         tl.store(flat_v_ptr + flt_offs, v, mask=mask)
+
+        # Round 5: Write Nesterov g_nes directly into pre-packed BMM group buffer (ZERO extra launches/stack!)
+        bmm_addr = tl.load(bmm_out_ptrs_ptr + tid)
+        if bmm_addr != 0:
+            inv_bc2 = tl.load(inv_bc2_ptr + tid)
+            g_nes = g + m2 * (0.95 * inv_bc2)
+            if U_FP16:
+                bmm_base = bmm_addr.to(tl.pointer_type(tl.float16))
+                tl.store(bmm_base + loc_offs, g_nes.to(tl.float16), mask=mask)
+            else:
+                bmm_base = bmm_addr.to(tl.pointer_type(tl.bfloat16))
+                tl.store(bmm_base + loc_offs, g_nes.to(tl.bfloat16), mask=mask)
 
         m1_bc = m1 * inv_bc1
         abs_g = tl.abs(g)
@@ -687,18 +730,18 @@ if HAS_TRITON:
 @torch.no_grad()
 def triton_flat_pass1_moments_stats(
     b1_tid: torch.Tensor, b1_loc: torch.Tensor, b1_flt: torch.Tensor, t_numels: torch.Tensor,
-    w_ptrs: torch.Tensor, g_ptrs: torch.Tensor,
+    w_ptrs: torch.Tensor, g_ptrs: torch.Tensor, bmm_out_ptrs: torch.Tensor,
     flat_m1: torch.Tensor, flat_m2: torch.Tensor, flat_v: torch.Tensor,
-    stats_out: torch.Tensor, inv_bc1_t: torch.Tensor,
-    b1: float, b2: float,
+    stats_out: torch.Tensor, inv_bc1_t: torch.Tensor, inv_bc2_t: torch.Tensor,
+    b1: float, b2: float, u_fp16: bool = True,
 ) -> bool:
     if not (HAS_TRITON and flat_m1.is_cuda):
         return False
     state_fp16 = (flat_m1.dtype == torch.float16)
     _triton_flat_pass1_kernel[(b1_tid.numel(),)](
-        b1_tid, b1_loc, b1_flt, t_numels, w_ptrs, g_ptrs,
-        flat_m1, flat_m2, flat_v, stats_out, inv_bc1_t,
-        b1, b2, STATE_FP16=state_fp16, BLOCK=1024, num_warps=4,
+        b1_tid, b1_loc, b1_flt, t_numels, w_ptrs, g_ptrs, bmm_out_ptrs,
+        flat_m1, flat_m2, flat_v, stats_out, inv_bc1_t, inv_bc2_t,
+        b1, b2, STATE_FP16=state_fp16, U_FP16=u_fp16, BLOCK=1024, num_warps=4,
     )
     return True
 
