@@ -18,7 +18,7 @@ Runs all 4 phases on GPU:
 Outputs:
   - 6 publication-grade 200-DPI figures (fig1..fig6)
   - results_v3_summary.json & tables_summary.csv
-  - checkpoints/{neural_opt_pure,neural_opt_muon,meta_leap_editor}.pt (~110 KB each)
+  - legacy/checkpoints/{neural_opt_pure,neural_opt_muon,meta_leap_editor}.pt (~110 KB each)
 """
 
 import argparse
@@ -39,14 +39,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from nwl.editor import (
+from legacy.editor import (
     GlobalLossTracker,
     HierarchicalLeapEditor,
     M_HIST,
     OnlineTrajectoryState,
     finetune_leap_with_meta_loss,
 )
-from nwl.leap_runner import (
+from legacy.leap_runner import (
     cuda_sync,
     record_leap_dataset_for_task,
     train_leap_editor,
@@ -61,8 +61,8 @@ from nwl.models import (
     build_yoco_large_probe,
     count_params,
 )
-from nwl.muon import MuonAdamW, build_muon_optimizer
-from nwl.neural_opt import (
+from legacy.muon import MuonAdamW, build_muon_optimizer
+from legacy.neural_opt import (
     HierarchicalNeuralOptimizer,
     LiveNeuralOptimizer,
     train_neural_optimizer_2stage,
@@ -662,8 +662,8 @@ def save_all_v3_figures(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=str, default=os.environ.get("NWL_DATA_DIR", "data"))
-    parser.add_argument("--out-dir", type=str, default="./results/v3_scientific_proof")
-    parser.add_argument("--ckpt-dir", type=str, default="./checkpoints")
+    parser.add_argument("--out-dir", type=str, default="./legacy/results/v3_scientific_proof")
+    parser.add_argument("--ckpt-dir", type=str, default="./legacy/checkpoints")
     parser.add_argument("--seeds", type=str, default="101,202,303")
     args = parser.parse_args()
 

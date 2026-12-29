@@ -43,7 +43,7 @@ from nwl.models import (
     YOCOLanguageModel,
     count_params,
 )
-from nwl.leap_runner import (
+from legacy.leap_runner import (
     record_leap_dataset_for_task,
     run_wallclock_benchmark,
     time_to_target,

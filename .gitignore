@@ -3,6 +3,7 @@ __pycache__/
 *.pyo
 *.pt
 !checkpoints/*.pt
+!legacy/checkpoints/*.pt
 *.pth
 *.tar.gz
 data/

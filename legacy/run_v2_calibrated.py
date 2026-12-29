@@ -23,10 +23,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from nwl.editor import GlobalLossTracker, HierarchicalLeapEditor, M_HIST, OnlineTrajectoryState
+from legacy.editor import GlobalLossTracker, HierarchicalLeapEditor, M_HIST, OnlineTrajectoryState
 from nwl.models import ResNetTiny, WideCNN, YOCOLanguageModel
-from nwl.muon import MuonAdamW, build_muon_optimizer
-from nwl.leap_runner import cuda_sync, time_to_target
+from legacy.muon import MuonAdamW, build_muon_optimizer
+from legacy.leap_runner import cuda_sync, time_to_target
 from nwl.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_cls_fns, make_lm_fns
 
 

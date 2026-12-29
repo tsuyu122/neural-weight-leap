@@ -1,13 +1,16 @@
 """
 Minimal example: load the frozen ~25K-param NeuralOpt checkpoint and use it
 zero-shot to train an arbitrary PyTorch model from scratch (no AdamW/SGD!).
+
+Run from repo root:
+    python -m legacy.examples.quickstart_zeroshot
 """
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from nwl.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
+from legacy.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
 
 
 def main():
@@ -16,7 +19,7 @@ def main():
 
     # 1. Load frozen pretrained NeuralOpt-Pure (~25,158 params)
     editor = HierarchicalNeuralOptimizer(use_muon_feature=False).to(device)
-    editor.load_state_dict(torch.load("checkpoints/neural_opt_pure.pt", map_location=device, weights_only=True))
+    editor.load_state_dict(torch.load("legacy/checkpoints/neural_opt_pure.pt", map_location=device, weights_only=True))
     editor.eval()
 
     # 2. Define any arbitrary PyTorch model (never seen during editor training)

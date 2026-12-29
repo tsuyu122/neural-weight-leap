@@ -1,5 +1,5 @@
 """
-Decisive Scientific Ablation for NWL-1 / NWL-1.5 (`scripts/run_ablation_v15.py`)
+Decisive Scientific Ablation for NWL-1 / NWL-1.5 (`python -m legacy.run_ablation_v15`)
 ================================================================================
 Directly tests whether the 102K neural modulator learns anything beyond the
 imitated Stage-A recipe (`NorMuon lr=0.018 + cosine decay`), using:
@@ -16,11 +16,8 @@ import json
 import math
 import os
 import random
-import sys
 import time
 import urllib.request
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import torch

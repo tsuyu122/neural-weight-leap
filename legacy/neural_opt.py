@@ -28,8 +28,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from nwl.editor import GlobalLossTracker, N_GLOBAL_F, N_TENSOR_F, extract_tensor_meta
-from nwl.muon import zeropower_via_newtonschulz5
+from legacy.editor import GlobalLossTracker, N_GLOBAL_F, N_TENSOR_F, extract_tensor_meta
+from legacy.muon import zeropower_via_newtonschulz5
 
 N_OPT_PARAM_PURE = 7   # [g_enc, m1_enc, m2_enc, log_rms_g, adam_dir, w_norm, sign_g]
 N_OPT_PARAM_MUON = 8   # + [u_ns_scaled]

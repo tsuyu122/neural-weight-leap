@@ -24,7 +24,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from nwl.editor import extract_tensor_meta
+from nwl.features import extract_tensor_meta
 from nwl.spectral import normuon_direction, safe_aspect_scale
 from nwl.triton_fused import (
     HAS_TRITON,

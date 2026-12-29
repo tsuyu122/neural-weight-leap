@@ -2,7 +2,7 @@
 Zero-Shot Real-LLM QLoRA Test: Frozen ~25K NeuralOpt on Qwen2.5-3B (3.09B params!)
 ==================================================================================
 Tests whether the EXACT frozen checkpoints trained ONLY on tiny 171K-804K proxy models
-(`checkpoints/neural_opt_pure.pt`, `checkpoints/neural_opt_muon.pt`) can fine-tune a
+(`legacy/checkpoints/neural_opt_pure.pt`, `legacy/checkpoints/neural_opt_muon.pt`) can fine-tune a
 real 3.09B-parameter LLM (`Qwen/Qwen2.5-3B`, 4-bit NF4 QLoRA, ~30M trainable LoRA params)
 on an UNSEEN dataset (WikiText-2 / real text adaptation) — ZERO retraining of the editor!
 
@@ -13,11 +13,8 @@ import json
 import math
 import os
 import random
-import sys
 import time
 import urllib.request
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import matplotlib
 matplotlib.use("Agg")
@@ -28,8 +25,8 @@ import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
-from nwl.muon import build_muon_optimizer
-from nwl.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
+from legacy.muon import build_muon_optimizer
+from legacy.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
 
 
 def sync():
@@ -200,8 +197,8 @@ def run_qlora_trial(
 
 
 def main():
-    out_dir = os.environ.get("NWL_OUT_DIR", "results/v3_scientific_proof")
-    ckpt_dir = os.environ.get("NWL_CKPT_DIR", "checkpoints")
+    out_dir = os.environ.get("NWL_OUT_DIR", "legacy/results/v3_scientific_proof")
+    ckpt_dir = os.environ.get("NWL_CKPT_DIR", "legacy/checkpoints")
     os.makedirs(out_dir, exist_ok=True)
     device = torch.device("cuda")
     model_id = "Qwen/Qwen2.5-3B"
