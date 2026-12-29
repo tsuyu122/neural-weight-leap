@@ -28,6 +28,7 @@ from nwl.data_v2 import load_fineweb_edu_tokens
 from nwl.models_v2 import build_llama_35m
 from nwl.nwl2 import NWL2, load_nwl2_checkpoint
 from nwl.spectral import build_normuon_optimizer
+from nwl25_common import build_normuon_ema
 
 
 def sync():
@@ -99,6 +100,9 @@ def run_one(method: str, fw_ds: dict, ckpt_path: str, device: torch.device,
     elif method == "normuon_cos_18_25":
         opt = build_normuon_optimizer(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, ns_steps=5)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
+    elif method == "normuon_ema_018_25":
+        opt = build_normuon_ema(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, beta2=0.99)
+        base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "nwl2_horizon":
         editor = load_nwl2_checkpoint(ckpt_path, device)
         opt = NWL2(model, editor=editor, total_steps=num_steps, lr_mult=1.0, ns_steps=5)
@@ -121,7 +125,7 @@ def run_one(method: str, fw_ds: dict, ckpt_path: str, device: torch.device,
     for step in range(1, num_steps + 1):
         sync()
         t0 = time.perf_counter()
-        if method in ("adamw_cos", "adamw_cos_25e4", "normuon_cos", "normuon_cos_022", "normuon_cos_matched", "normuon_cos_18_25"):
+        if method in ("adamw_cos", "adamw_cos_25e4", "normuon_cos", "normuon_cos_022", "normuon_cos_matched", "normuon_cos_18_25", "normuon_ema_018_25"):
             mult = warmup_cosine_mult(step, num_steps, warmup_steps=min(100, num_steps // 10))
             for g, blr in zip(opt.param_groups, base_lrs):
                 if g.get("use_muon", False):

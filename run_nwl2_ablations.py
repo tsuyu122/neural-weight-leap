@@ -169,6 +169,10 @@ def eval_run(make_m, make_f, method: str, editor, device, num_steps: int, seed: 
         adam_lr = 0.0025 if cosine else lr * 0.15
         opt = build_normuon_optimizer(model, muon_lr=lr, adam_lr=adam_lr, wd=1e-4, ns_steps=5)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
+    elif method == "normuon_ema":
+        from scripts.nwl25_common import build_normuon_ema
+        opt = build_normuon_ema(model, muon_lr=lr, adam_lr=0.0025, wd=0.05, beta2=0.99)
+        base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "nwl2":
         opt = NWL2(model, editor=editor, lr_mult=1.0, total_steps=total_steps)
     else:
@@ -178,7 +182,7 @@ def eval_run(make_m, make_f, method: str, editor, device, num_steps: int, seed: 
     t0 = time.perf_counter()
     best_loss = 999.0
     for step in range(1, num_steps + 1):
-        if cosine and method in ("adamw", "normuon"):
+        if cosine and method in ("adamw", "normuon", "normuon_ema"):
             prog = min(float(step) / float(max(num_steps, 1)), 1.0)
             mult = 0.12 + 0.88 * 0.5 * (1.0 + math.cos(math.pi * prog))
             for g, blr in zip(opt.param_groups, base_lrs):

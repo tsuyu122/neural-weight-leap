@@ -22,6 +22,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from nwl.nwl2 import NWL2, load_nwl2_checkpoint
 from nwl.spectral import build_normuon_optimizer
+from nwl25_common import build_normuon_ema
 
 
 def main():
@@ -91,6 +92,8 @@ def main():
             opt = torch.optim.AdamW([p for p in m.parameters() if p.requires_grad], lr=2e-4)
         elif method == "normuon":
             opt = build_normuon_optimizer(m, muon_lr=0.005, adam_lr=5e-4, wd=1e-4, ns_steps=5)
+        elif method == "normuon_ema":
+            opt = build_normuon_ema(m, muon_lr=0.005, adam_lr=5e-4, wd=1e-4, beta2=0.99)
         elif method == "nwl2_raw_1x":
             ed = load_nwl2_checkpoint(args.ckpt, device)
             opt = NWL2(m, editor=ed, lr_mult=1.0, total_steps=args.steps, ns_steps=5)
