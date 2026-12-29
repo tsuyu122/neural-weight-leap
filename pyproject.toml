@@ -35,5 +35,7 @@ ignore = ["E701", "E702", "E741"]
 "legacy/**" = ["E401", "F401", "F541", "F821", "F841"]
 "nwl/nwl1.py" = ["F841"]
 "run_nwl1.py" = ["F841"]
+# Scripts that put the repository root on sys.path before importing from it.
+"scripts/*nwl25.py" = ["E402"]
 # F821 false positive: a closure uses `model`, which is `del`-ed at the end of the function.
 "scripts/run_long_fineweb_v2.py" = ["F821"]

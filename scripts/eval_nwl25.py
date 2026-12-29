@@ -24,7 +24,7 @@ import torch
 import torch.nn.functional as F
 
 from nwl.nwl2 import NWL2, NWL2Config, NWL2Editor, load_nwl2_checkpoint, save_nwl2_checkpoint
-from nwl25_common import REFERENCE_FINEWEB_LOSS, build_normuon_ema, verdict
+from nwl25_common import REFERENCE_FINEWEB_LOSS, verdict
 
 PARTS = ("fineweb", "multiarch", "qlora", "overhead")
 ARMS = ("nwl2", "nwl25", "control")
