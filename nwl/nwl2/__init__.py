@@ -3,7 +3,7 @@ NWL-2 + R6 Learned Optimizer Modulator & Persistent On-Policy Pool Trainer
 ==========================================================================
 Upgrades over NWL-1:
   1. Scaled Cross-Layer Controller (`d_tensor=192`, `2x Transformer blocks`, `6 heads`,
-     `SwiGLU FFN`, `GlobalGRU 64d`) -> ~650K-800K params (~2.5-3.2 MB), still < 2.5 ms/step!
+     `SwiGLU FFN`, `GlobalGRU 64d`) -> 1,004,656 params (4.0 MB) with the default config.
   2. Physical curvature & alignment signals (zero extra kernel launches in R6):
      - `cautious_frac`: per-tensor fraction of `g * m1 > 0` + learnable soft Cautious gate
      - `spectral_cond`: `||A0||_F / trace(A0)` from step-0 Polar Express Gram matrix

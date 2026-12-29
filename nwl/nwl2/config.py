@@ -21,9 +21,9 @@ class NWL2Config:
     h_micro: int = 12
     use_cautious: bool = False
     use_spectral_cond: bool = True
-    scale_invariant_meta: bool = False  # True in NWL-2.2+: zeros raw log_fan_in/out to prevent OOD width shrinkage
-    scale_corr: bool = False            # True in NWL-2.6+: scales Micro-MLP corr by base_dir RMS & zeroes 2D bias!
-    max_wd: float = 0.004               # Cap for learned decoupled weight decay (NWL-2.7+: 0.08 matches wd=0.05)
+    scale_invariant_meta: bool = False  # zero the raw log_fan_in/out to prevent OOD width shrinkage
+    scale_corr: bool = False            # scale the Micro-MLP correction by base_dir RMS and remove its 2D DC bias
+    max_wd: float = 0.004               # cap for the learned decoupled weight decay
     wd_init_bias: float = -4.0          # Logit bias for g_wd sigmoid (init ~0.018*max_wd at -4.0)
     init_lr_2d: float = 0.018
     init_lr_low_rank: float = 0.0035

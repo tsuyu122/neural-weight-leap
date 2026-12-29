@@ -1,5 +1,5 @@
 """
-Drop-in PyTorch `torch.optim.Optimizer` Wrapper for NWL-1 / NWL-1.5 + R5.1
+Drop-in PyTorch `torch.optim.Optimizer` Wrapper for NWL-1 + R5.1
 ==========================================================================
 Usage:
     from nwl.optim import NWL1
@@ -22,6 +22,8 @@ from safetensors.torch import load_file
 
 from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
 from nwl.nwl2 import NWL2, NWL2Editor, load_nwl2_checkpoint  # re-export NWL2 alongside NWL1
+
+__all__ = ["NWL1", "NWL2", "NWL2Editor", "load_nwl2_checkpoint"]
 
 
 def _default_checkpoint_path() -> str:
@@ -59,7 +61,7 @@ class NWL1(torch.optim.Optimizer):
         total_steps: Expected total training steps so the imitated internal
             cosine schedule matches your run length (optional).
         checkpoint_path: Path to `.safetensors` or `.pt` checkpoint. If `None`,
-            auto-loads `checkpoints/nwl1.5-110k.safetensors` (or `v1.0` fallback).
+            auto-loads the bundled `checkpoints/nwl1-110k.safetensors`.
         editor: Optional pre-loaded `NWL1Editor` instance.
         ns_steps: Polar-Express iterations (default `5`; `3` is ~15% faster).
         quant_states: Store momentum/velocity states in FP16 on CUDA (default `True`,

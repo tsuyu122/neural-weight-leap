@@ -200,10 +200,9 @@ def train_nwl2_persistent_pool(
         )
 
     # ---------------- Stage A: Clean Spectral Imitation (Decorrelated Horizon!) ----------------
-    # CRITICAL FIX (NWL-2.4): Previously max_h = max(sa // n_tasks, 24) = 24, so Stage A coupled
-    # log_step with prog and decayed step_mult to 0.12x by step 20! Now every task gets a real
-    # random horizon in [120, 1200] AND random virtual progress prog_a in [0, 0.98], completely
-    # decorrelating `prog` from `log_step` and matching NorMuon+Cosine across ALL horizons!
+    # Every task gets a random horizon in [120, 1200], and each iteration below samples its virtual
+    # progress independently. If the horizon were tied to the few iterations a task receives, `log_step`
+    # and `prog` would be coupled and step_mult would learn to decay within ~20 steps.
     active = []
     for ti, spec in enumerate(task_specs):
         slot = _init_pool_slot(

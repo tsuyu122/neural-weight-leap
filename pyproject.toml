@@ -16,8 +16,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["matplotlib>=3.7.0", "torchvision>=0.16.0"]
+dev = ["matplotlib>=3.7.0", "torchvision>=0.16.0", "ruff>=0.6"]
 qlora = ["transformers>=4.45.0", "peft>=0.13.0", "bitsandbytes>=0.43.0", "accelerate>=0.34.0"]
 
 [tool.setuptools.packages.find]
 include = ["nwl*"]
+
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+# The math code keeps short statements on one line and uses `l` for losses.
+ignore = ["E701", "E702", "E741"]
+
+[tool.ruff.lint.per-file-ignores]
+# Frozen v1-v3 code: kept as it ran.
+"legacy/**" = ["E401", "F401", "F541", "F821", "F841"]
+"nwl/nwl1.py" = ["F841"]
+"run_nwl1.py" = ["F841"]
+# F821 false positive: a closure uses `model`, which is `del`-ed at the end of the function.
+"scripts/run_long_fineweb_v2.py" = ["F821"]

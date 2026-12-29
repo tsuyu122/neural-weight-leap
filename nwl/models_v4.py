@@ -8,7 +8,7 @@ Pure weight-parameterized (no BatchNorm) modern architectures covering:
   4. LoRAAdaptedLM          — Frozen base LM + trainable rank-16 LoRA adapters (thin matrices!)
 
 Both small proxy sizes (~0.8M–2.0M) for fast NWL-1-110K meta-training AND
-scaled unseen sizes (~14.4M SparseMoE-Large) for zero-shot evaluation!
+scaled unseen sizes (~8.27M SparseMoE-Large) for zero-shot evaluation!
 """
 
 import math
@@ -224,7 +224,7 @@ class SparseMoEBlock(nn.Module):
 
 
 class SparseMoETransformer(nn.Module):
-    """Sparse MoE Language Model (proxy ~1.3M or unseen scaled ~14.4M)."""
+    """Sparse MoE Language Model (proxy ~1.3M or unseen scaled ~8.27M)."""
     def __init__(self, vocab_size: int = 256, d: int = 128, n_layers: int = 3,
                  n_heads: int = 4, n_kv_heads: int = 2, n_experts: int = 6,
                  expert_hidden: int = 96, max_seq: int = 256):
@@ -249,7 +249,7 @@ class SparseMoETransformer(nn.Module):
 
 
 def build_sparse_moe_large(vocab_size: int = 256) -> SparseMoETransformer:
-    """Unseen scaled ~14.4M Sparse MoE model (6 layers, 8 experts, Top-2)."""
+    """Unseen scaled ~8.27M Sparse MoE model (6 layers, 8 experts, Top-2)."""
     return SparseMoETransformer(
         vocab_size=vocab_size, d=256, n_layers=6, n_heads=8, n_kv_heads=2,
         n_experts=8, expert_hidden=192, max_seq=256,

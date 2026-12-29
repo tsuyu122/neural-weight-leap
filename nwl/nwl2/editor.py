@@ -46,7 +46,7 @@ class _CrossLayerBlock(nn.Module):
 
 class NWL2Editor(nn.Module):
     """
-    NWL-2 (~720K params default, ~2.8 MB in FP32):
+    NWL-2 editor (1,004,656 params with the default config, ~4.0 MB in FP32):
       Level 1: GlobalGRU (64d) tracking stagnation & optional horizon progress.
       Level 2: n_blocks x Cross-Layer Transformer (d=192, SwiGLU) + TensorGRU (192d).
                Outputs FiLM (gamma, beta), g_base, g_wd, step_mult, c_gate (soft Cautious).
@@ -69,9 +69,9 @@ class NWL2Editor(nn.Module):
         nn.init.normal_(self.ctrl_head.weight, std=0.005)
         nn.init.zeros_(self.ctrl_head.bias)
         with torch.no_grad():
-            # Initialize g_base ≈ 1.0, g_wd ≈ 1e-4, step_mult = 1.0, gentle Cautious gate ≈ 0.05
+            # Initialize g_base ≈ 1.0, g_wd ≈ 1e-5, step_mult = 1.0, gentle Cautious gate ≈ 0.05
             self.ctrl_head.bias[2 * H + 0] = 0.0    # 1.0 + 0.35*tanh(0) = 1.0
-            self.ctrl_head.bias[2 * H + 1] = -2.0   # sigmoid(-6.0)*0.01 ≈ 2.5e-5
+            self.ctrl_head.bias[2 * H + 1] = -2.0   # sigmoid(-2 + wd_init_bias) * max_wd ≈ 1e-5 with defaults
             self.ctrl_head.bias[2 * H + 2] = 0.0    # exp(0) = 1.0
             self.ctrl_head.bias[2 * H + 3] = -3.0   # sigmoid(-3.0) ≈ 0.047
 

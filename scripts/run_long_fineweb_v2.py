@@ -93,7 +93,7 @@ def run_one(method: str, fw_ds: dict, ckpt_path: str, device: torch.device,
         opt = build_normuon_optimizer(model, muon_lr=0.022, adam_lr=adam_lr * 1.5, wd=0.05, ns_steps=5)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "normuon_cos_matched":
-        # Exact peak LR & WD matched to NWL-2.6 (muon=0.022, adam=0.0025, wd=1e-4) for 100% fair ablation!
+        # Exact peak LR & WD matched to the NWL-2 checkpoint (muon=0.022, adam=0.0025, wd=1e-4) for 100% fair ablation!
         opt = build_normuon_optimizer(model, muon_lr=0.022, adam_lr=0.0025, wd=1e-4, ns_steps=5)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "normuon_cos_18_25":

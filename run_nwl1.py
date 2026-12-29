@@ -9,7 +9,7 @@ SparseMoE, LoRA-LM, CompactCNN, ConvAutoencoder-MSE) using 3 stages:
 
 Then benchmarks ZERO-SHOT (2 seeds each, strict CUDA-synced wall-clock time!) on:
   1. YOCO-Medium (~13.5M, unseen Dense LM, TinyShakespeare)
-  2. SparseMoE-Large (~14.4M, 8 experts Top-2, unseen Sparse MoE LM, TinyShakespeare)
+  2. SparseMoE-Large (~8.27M, 8 experts Top-2, unseen Sparse MoE LM, TinyShakespeare)
   3. ResNetTiny (~4.0M, unseen CIFAR-10 Vision CE)
   4. WideConvAutoencoder (~1.0M, unseen CIFAR-10 RGB MSE)
 """

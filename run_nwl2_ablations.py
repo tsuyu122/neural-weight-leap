@@ -1,5 +1,5 @@
 """
-NWL-2 Phase 2 Controlled Ablations (`scripts/run_nwl2_ablations.py`)
+NWL-2 Phase 2 Controlled Ablations (`run_nwl2_ablations.py`)
 ====================================================================
 Cleanly isolates EVERY new NWL-2 component on Tesla T4 (3 seeds each):
   1. `A1_small_base`:   d=80,  1 blk, no cautious, no spec_cond, pool K=6
@@ -10,7 +10,7 @@ Cleanly isolates EVERY new NWL-2 component on Tesla T4 (3 seeds each):
 
 Evaluated against tuned baselines (`AdamW` + `NorMuon fixed 0.015` + `NorMuon CosineLR 0.018`) on:
   - `YOCO-Medium 13.5M` (Alice unseen, 150st AND 1,000st with total_steps + total_steps=None!)
-  - `SparseMoE-Large 14.4M` (Alice unseen, 120st)
+  - `SparseMoE-Large 8.27M` (Alice unseen, 120st)
   - `ResNetTiny 4.0M` (CIFAR-10, 120st)
   - `ViT-Tiny 2.9M` (CIFAR-10 unseen ViT, 120st)
 """
@@ -124,7 +124,7 @@ def build_proxy_soup_v2(fmnist, shkspr, device: torch.device, paired_val: bool =
 
 
 def build_proxy_soup_v27(fmnist, shkspr, device: torch.device, paired_val: bool = True):
-    """NWL-2.7 soup: adds ResNetProxy (skip-conv GNResBlock) + SparseMoE-8E (matching SparseMoE-Large routing)."""
+    """Extended soup: adds ResNetProxy (skip-conv GNResBlock) + SparseMoE-8E (matching SparseMoE-Large routing)."""
     from nwl.models import ResNetProxy
     from nwl.models_v4 import SparseMoETransformer
     soup = build_proxy_soup_v2(fmnist, shkspr, device, paired_val=False)
