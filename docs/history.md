@@ -1,9 +1,16 @@
-# Technical Report: Task-Agnostic Hierarchical Neural Weight Editors (`Neural Weight Leap`)
+# History: v1 to v4 (NWL-1)
 
-**Author:** `tsuyu122`  
-**Repository:** `tsuyu122/neural-weight-leap`  
-**Hardware:** Google Colab `Tesla T4` (15.64 GB VRAM, `bf16=True` emulation via PyTorch AMP)  
-**Statistical Protocol:** 3 independent random seeds (`101, 202, 303`) reported as `mean ± std`.
+The original technical report for the generations before NWL-2, kept as it was written (only file
+paths were updated). The code for v1-v3 is in [`legacy/`](../legacy/). The current model is described
+in [`nwl2-report.md`](nwl2-report.md).
+
+Two things to keep in mind while reading:
+
+- `SparseMoE-Large` is labelled 14.4M below; it has 8,273,152 parameters.
+- The claims in this file were not re-verified during the repository cleanup.
+
+Author: `tsuyu122`. Hardware: Google Colab Tesla T4 (15.64 GB). v3 statistics: seeds 101, 202, 303,
+reported as `mean ± std`.
 
 ---
 
@@ -20,11 +27,11 @@ Across **four zero-shot scaled benchmarks** (`WideCNN 1.5M`, `ResNetTiny 4.0M` o
 
 ## 1. Related Work, Motivation & Experimental Progression (v1 → v2 → v3)
 
-This project evolved across three structured stages, all archived under `results/`:
+This project evolved across three structured stages, all archived under `legacy/`:
 
-- **Stage 1 (`results/v1_trajectory_editor/`):** A parameter-wise weight editor (`213K` params) trained on step-by-step deltas of `CompactCNN` (`207K` params, FashionMNIST). Proved three foundational facts: (1) feeding `loss` and `perplexity` reduced open-loop drift by **3.5×** (`1.325` over 600 steps vs `2.077` over 400 steps without metrics, preserving `+18 pp` test accuracy); (2) a gradient-free editor trained only on the first half (`0..199`) fails to damp late-stage steps (`5.3×` worse drift), whereas the gradient-informed baseline generalizes seamlessly to `88.9%` acc; (3) in a **90% gradient-free coasting** regime (`23` real steps + `177` free editor steps) on unseen `seed=999`, the editor outperformed both `Real-Only` and naive `ConstMom` (`loss 0.7268` vs `0.7656`, `+1.29%` acc).
-- **Stage 2 (`results/v2_imitation_leap/`):** Replaced the heavy per-parameter MLP with a `25K`-param two-level hierarchical architecture (`TensorController` + `ParamMicroMLP`, zero hardcoded tensor IDs) predicting `K=8` leaps alongside **Muon** and **YOCO** up to `13.5M` params. Confirmed `<2%` editor overhead at `13.5M`, but revealed that pure delta imitation (`cos ≈ 0.72`) leaves `~69%` orthogonal error, yielding only `0–8%` leap acceptance near the edge of stability.
-- **Stage 3 (`results/v3_scientific_proof/`):** Introduced direct `val_loss` meta-training (`torch.func.functional_call`) for both `NeuralOpt` (full optimizer replacement) and `Meta-Leap`, evaluated over 3 seeds across 4 scaled targets plus a 6-point empirical scaling curve (`207K → 44.9M → 7B`).
+- **Stage 1 (`legacy/results/v1_trajectory_editor/`):** A parameter-wise weight editor (`213K` params) trained on step-by-step deltas of `CompactCNN` (`207K` params, FashionMNIST). Proved three foundational facts: (1) feeding `loss` and `perplexity` reduced open-loop drift by **3.5×** (`1.325` over 600 steps vs `2.077` over 400 steps without metrics, preserving `+18 pp` test accuracy); (2) a gradient-free editor trained only on the first half (`0..199`) fails to damp late-stage steps (`5.3×` worse drift), whereas the gradient-informed baseline generalizes seamlessly to `88.9%` acc; (3) in a **90% gradient-free coasting** regime (`23` real steps + `177` free editor steps) on unseen `seed=999`, the editor outperformed both `Real-Only` and naive `ConstMom` (`loss 0.7268` vs `0.7656`, `+1.29%` acc).
+- **Stage 2 (`legacy/results/v2_imitation_leap/`):** Replaced the heavy per-parameter MLP with a `25K`-param two-level hierarchical architecture (`TensorController` + `ParamMicroMLP`, zero hardcoded tensor IDs) predicting `K=8` leaps alongside **Muon** and **YOCO** up to `13.5M` params. Confirmed `<2%` editor overhead at `13.5M`, but revealed that pure delta imitation (`cos ≈ 0.72`) leaves `~69%` orthogonal error, yielding only `0–8%` leap acceptance near the edge of stability.
+- **Stage 3 (`legacy/results/v3_scientific_proof/`):** Introduced direct `val_loss` meta-training (`torch.func.functional_call`) for both `NeuralOpt` (full optimizer replacement) and `Meta-Leap`, evaluated over 3 seeds across 4 scaled targets plus a 6-point empirical scaling curve (`207K → 44.9M → 7B`).
 
 This work synthesizes recent threads in optimization research:
 - **VeLO (*Versatile Learned Optimizers*, Google Research):** hierarchical per-tensor controller modulating lightweight per-parameter MLPs for task-agnostic generalization.
@@ -112,7 +119,7 @@ Using the exact frozen `25,158`-parameter `neural_opt_pure.pt` (`107 KB`, **123,
 - `AdamW (lr=1e-3)`: `loss 2.6244 → 1.9068` (`ppl 13.80 → 6.73`, `801 ms/step`)
 - `AdamW (lr=2e-4, standard)`: `loss 2.6244 → 1.9534` (`ppl 13.80 → 7.05`, `752 ms/step`)
 - **`NeuralOpt-Pure (RAW 1.0×)`:** **`loss 2.6244 → 1.9966` (`ppl 13.80 → 7.36`, `2301 ms/step`)** — stable out-of-the-box within `0.043` loss of standard `AdamW (lr=2e-4)`.
-- Both `Muon+AdamW` and `NeuralOpt-Muon` diverged on thin `3072 × 16` LoRA adapters due to Muon's $\sqrt{\text{rows}/\text{cols}} \approx 13.8\times$ aspect-ratio multiplier. Full data in `results/v3_scientific_proof/results_qwen3b_qlora.json`.
+- Both `Muon+AdamW` and `NeuralOpt-Muon` diverged on thin `3072 × 16` LoRA adapters due to Muon's $\sqrt{\text{rows}/\text{cols}} \approx 13.8\times$ aspect-ratio multiplier. Full data in `legacy/results/v3_scientific_proof/results_qwen3b_qlora.json`.
 
 ---
 
@@ -171,40 +178,4 @@ To address v3's limitations (LoRA Muon divergence, v3 Stage B fixed curvature pl
   - **`ResNetTiny 4.0M CIFAR-10`:** `leap_k=4` beat `no_leap` by **`-0.103` loss and `+2.18%` acc (`47.00%` vs `44.82%`)** (`85.7%` accept, `α=1.36`); `leap_k=6` achieved **`94.7%` accept (`α=1.48`)** and **`39.4%` fewer backprops (`72.7/120`)**.
   - **`SparseMoE-Large 14.4M`:** **`100.0%` accept** (`leap_k=6`) and **`91.3%` accept** (`leap_k=4`, `α=1.02`), while zero-recompile `torch.compile` cut step times to **`255.9 ms/st`** (`YOCO-Medium`, -23.9%) and **`519.9 ms/st`** (`SparseMoE-Large`).
 - **Long-Horizon 1,000-Step Proof (`results/nwl1/long_horizon_1000_results.json`):** Adding continuous horizon features (`log_step`, `train_progress`) and a multi-horizon Stage-A/B curriculum (early `0..15`, mid `40..90`, late `120..200` warmups evaluated on held-out `probe` loss) completely eliminated late-horizon overfitting (`3.213 → 1.689` at step 1,000 on `YOCO-Medium 13.5M`). **`NWL-1 1.0 (Self-Scheduled, NO external LR schedule)`** converged monotonically (`end = best = 1.6887`, `ppl 5.41`, `228.7 ms/st`), matching `AdamW + Warmup + CosineLR` (`1.6800`, `ppl 5.37`) without any external schedule, while `NorMuon (PolarExp) + Warmup + CosineLR` reached `1.5657` (`ppl 4.79`).
-- **Zero-Clone Triton Pass-1/Pass-2 + FP16 Batched BMM (`src/triton_fused.py`, `results/nwl1/opt_round2_results.json`):** Fusing Pass-1 moments/stats and Pass-2 Micro-MLP/weight/velocity/cosine updates into two zero-clone `@triton.jit` kernels plus FP16 batched `torch.bmm` Polar-Express NorMuon **beat `NorMuon` in wall-clock speed** on both **`Qwen2.5-3B` 4-bit QLoRA (`961.1 ms` vs `1574.3 ms`, `4.87×` faster optimizer, `-70.7%` vs Pre-ZeroSync!)** and **`SparseMoE-Large 14.4M` (`186.3 ms` vs `254.4 ms`, `2.43×` faster optimizer; `166.8 ms` at 3-step PE)**, and tied `NorMuon` on **`YOCO-Medium 13.5M` (`140.9 ms` at 3-step PE / `159.1 ms` at 5-step)**!
-
----
-
-## 7. v2.0 (`NWL-2`, 1,004,656 Params) + `R6` Triton CUDA-Graph Kernel
-
-To scale beyond `NWL-1`'s `102K` capacity, fix `raw 1.0×` QLoRA divergence, enable true `total_steps=None` horizon-free convergence, and push GPU efficiency past PyTorch `AdamW`'s roofline, we developed **`NWL-2`** (`1,004,656` parameters, `4.0 MB` in `checkpoints/nwl2-1m.safetensors`) paired with **`R6`** (`src/triton_r6.py`):
-
-- **Architecture (`src/nwl2.py`):**
-  - Level-1 `GlobalGRU (64d)` tracking 16 scale-invariant signals including stagnation features (`steps_since_best`, `plateau_ratio`, `has_total_steps`) for genuine `total_steps=None` support.
-  - Level-2 `2× Cross-Layer Transformer Blocks (d=192, 6 heads, SwiGLU)` + `TensorGRU (192d)` over 18 per-tensor features (`scale_invariant_meta=True` zeroing raw `log_fan_in/out` to prevent OOD width shrinkage, plus `spectral_cond` extracted for free from step-0 Polar Express Gram matrices).
-  - Level-3 FiLM `ParamMicroMLP (h=12)` with **`scale_corr=True`** (`0.15 * base_rms * (corr - out_b)` on 2D matrices, eliminating rank-1 DC bias poison found in early unrolled meta-training) and dedicated `log_lr_low_rank`.
-  - **Persistent On-Policy Pool Meta-Trainer:** Stage A decorrelated-horizon spectral imitation (`t_h ∈ [80..3000]` + `25%` `noH`) followed by Stage B unrolled meta-training (`K=8`, `50%` `total_steps=None`) on live on-policy model slots with paired held-out validation probes.
-  - Drop-in `NWL2(torch.optim.Optimizer)` API (`src/nwl2.py`, re-exported in `src/optim.py`) with `set_loss()` for `GradScaler` compatibility and portable GPU (`flat`) ↔ CPU (`per_tensor`) `state_dict()` / `load_state_dict()`.
-- **Multi-Architecture Suite (`results/nwl2/multi_arch_results.json`, `raw 1.0×`, 2–3 seeds, Tesla T4):**
-  - *Note:* `build_sparse_moe_large` has `8,273,152` parameters (`8.27M`; earlier `v1.0` logs mislabeled it as `14.4M`).
-  - `NWL-2` beats `AdamW + CosineLR` on **6/6** tasks and beats `NorMuon + CosineLR (0.018)` on **`ViT-Tiny CIFAR-10`** (`1.5346 ± 0.031` vs `1.5426`) and **`YOCO-Medium 13.5M` 1,000 steps** (`1.5909 ± 0.006` vs `1.6102`; `1.6194` with `total_steps=None`, and `1.6014` with zero-anchor variant).
-  - `NorMuon + CosineLR` remains stronger on `ResNetTiny CIFAR-10` (`1.2336` vs `1.3103`), `YOCO_Alice_150` (`1.7036` vs `1.7814`), and `SparseMoE` (`120–500` steps).
-- **`Qwen2.5-3B` 4-bit QLoRA (`results/nwl2/qwen3b_qlora_results.json`, `raw 1.0×`, unseen *Alice*, 80 steps):**
-  - Eliminated `NWL-1`'s `1.0×` divergence completely (`lora_A` step-1 zero-grad FP16 overflow fixed): **`NWL-2 (raw 1.0×, total_steps=None)`** reached **`best 2.2189 (ppl 9.20)`** (matching `AdamW + Cos 2e-4` `2.2176 / ppl 9.18`), and **`NWL-2 (raw 1.0×, H=80)`** converged monotonically with zero overfitting (`end == best = 2.2397 / ppl 9.39`), beating fixed `AdamW` (`end 2.3292`) and `NorMuon` (`best 2.2794`, `end 2.4108`).
-- **Long-Horizon Real Pretraining — `Llama-32M` on `FineWeb-Edu` (`3,000` steps, `12.3M` tokens, `results/nwl2/fineweb_3000_*.json`):**
-  - **`NWL-2 (raw 1.0×, H=3000)`** reached **`4.6478 (ppl 104.35)`** and **`NWL-2 (total_steps=None)`** reached **`4.7396 (ppl 114.39)`** (zero-anchor variant `4.6954 / ppl 109.44`), beating `AdamW + Cos` (`5.2632 / ppl 193.09`) and classic sum-buffer `NorMuon + Cos` (`4.8225 / ppl 124.27`).
-  - **Key Control Ablation (`fineweb_3000_ema_ablation.json`):** Giving `NorMuon` itself **`EMA-Nesterov + b2=0.99 + wd=0.05`** (matching `NWL-2`'s fresher momentum update) dropped the `NorMuon` baseline from `4.8225 → 4.5599 (ppl 95.57)` (`4.6138` at `wd=1e-4`). `NWL-2` still led through step `2,000` with no warmup/scheduler, then trailed by `+0.088` in the final 1,000 steps — largely explained by `nwl2-1m`'s `g_wd <= 0.004` cap (`max_wd` is now configurable in `NWL2Config`).
-- **`R6` Triton + CUDA Graph Kernel (`src/triton_r6.py`, `results/nwl2/r6_runtime_results.json`, `v2_final_gpu_verify.json`):**
-  - Full-step CUDA Graph capture (`graph_captures=1`), constant-bank Micro-MLP Pass-2, Triton split-K skinny Polar Express for LoRA, folded NorMuon row-scaling, and `0.0 MB` transient VRAM (`-59` to `-174 MB` peak VRAM).
-  - **Exceeds PyTorch `AdamW`'s zero-margin T4 physical roofline efficiency on all 3 benchmarked models:** `YOCO-13.5M` **`12.03 ms`** (`35.2%` floor vs `AdamW` `23.6%`), `SparseMoE-8.27M` **`10.53 ms`** (`21.2%` vs `18.5%`), `Qwen2.5-3B` LoRA (504t) **`23.39 ms`** (`106.9×` vs initial eager, `24.0%` vs `21.6%`).
-  - On end-to-end **`Llama-32M` (`FineWeb-Edu`)**, `NWL-2 + R6` runs at **`304.4 ms/step`** (`opt 15.69 ms`, **`+1.4%`** over `AdamW` `300.1 ms`; **`+0.8%`** in 3-step PE).
-
----
-
-## 8. Reproducibility
-
-- Automated tests: `python -m unittest discover -s tests -v` (**34 unit tests**: 29 CPU + 5 CUDA/Triton tests in `tests/test_r6_cuda.py`, verified on Tesla T4 and in GitHub Actions CI).
-- Zero-shot quickstarts: `python examples/quickstart_nwl2.py`, `python examples/quickstart_nwl1.py`, and `python examples/quickstart_zeroshot.py`.
-- Pre-trained frozen checkpoints: `checkpoints/nwl2-1m.safetensors` (`4.0 MB`, `1,004,656` params) and `checkpoints/nwl1-110k.safetensors` (`411 KB`, `102,357` params).
-- Unified raw data & figures: `results/nwl2/`, `results/nwl1/`, and `results/archive/`.
-- Full runs: `python scripts/run_long_fineweb_v2.py`, `python scripts/run_nwl2_qlora.py`, `python run_nwl2_ablations.py`, and `python run_nwl1.py`.
+- **Zero-Clone Triton Pass-1/Pass-2 + FP16 Batched BMM (`nwl/triton_fused.py`, `results/nwl1/opt_round2_results.json`):** Fusing Pass-1 moments/stats and Pass-2 Micro-MLP/weight/velocity/cosine updates into two zero-clone `@triton.jit` kernels plus FP16 batched `torch.bmm` Polar-Express NorMuon **beat `NorMuon` in wall-clock speed** on both **`Qwen2.5-3B` 4-bit QLoRA (`961.1 ms` vs `1574.3 ms`, `4.87×` faster optimizer, `-70.7%` vs Pre-ZeroSync!)** and **`SparseMoE-Large 14.4M` (`186.3 ms` vs `254.4 ms`, `2.43×` faster optimizer; `166.8 ms` at 3-step PE)**, and tied `NorMuon` on **`YOCO-Medium 13.5M` (`140.9 ms` at 3-step PE / `159.1 ms` at 5-step)**!
