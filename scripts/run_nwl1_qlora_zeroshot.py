@@ -159,7 +159,7 @@ def main():
     os.makedirs("results/nwl1", exist_ok=True)
     device = torch.device("cuda")
     model_id = "Qwen/Qwen2.5-3B"
-    print(f"=== Qwen2.5-3B 4-bit QLoRA Zero-Shot Benchmark (NWL-1 102K) ===", flush=True)
+    print("=== Qwen2.5-3B 4-bit QLoRA Zero-Shot Benchmark (NWL-1 102K) ===", flush=True)
 
     tok = AutoTokenizer.from_pretrained(model_id)
     tr_toks, val_toks = load_alice_tokens(tok)

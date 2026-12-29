@@ -6,14 +6,10 @@ or GPT-2 BPE tokens) plus unseen Alice in Wonderland and synthetic quadratic
 curvature tasks for the Persistent On-Policy Pool.
 """
 
-import math
 import os
 import urllib.request
-from typing import Optional
 
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
 from torch.func import functional_call
 
 

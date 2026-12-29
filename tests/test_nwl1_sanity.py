@@ -11,7 +11,6 @@ from nwl.models_v4 import (
     HybridO1MoDTransformer,
     LoRAAdaptedLM,
     SparseMoETransformer,
-    build_sparse_moe_large,
 )
 from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor, extract_tensor_meta_v4
 from nwl.spectral import build_normuon_optimizer, polar_express_orthogonalize, safe_aspect_scale

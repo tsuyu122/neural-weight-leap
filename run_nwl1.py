@@ -15,7 +15,6 @@ Then benchmarks ZERO-SHOT (2 seeds each, strict CUDA-synced wall-clock time!) on
 """
 
 import json
-import math
 import os
 import random
 import sys

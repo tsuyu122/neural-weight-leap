@@ -7,7 +7,6 @@ import torch.nn.functional as F
 from nwl.models_v2 import (
     IllConditionedQuad,
     build_llama_35m,
-    build_llama_medium,
     build_llama_proxy,
     build_vit_cifar,
     build_vit_proxy,
@@ -112,7 +111,8 @@ class TestNWL2Sanity(unittest.TestCase):
         self.assertFalse(torch.allclose(w0, next(m.parameters()).detach()))
 
     def test_checkpoint_roundtrip(self):
-        import os, tempfile
+        import os
+        import tempfile
         cfg = NWL2Config(d_tensor=96, n_blocks=1, n_heads=4, use_cautious=True, use_spectral_cond=False)
         ed = NWL2Editor(cfg)
         with tempfile.TemporaryDirectory() as td:

@@ -12,8 +12,6 @@ Phase 3/4 (Scaled & Unseen Zero-Shot Generalization Suite):
   6. YOCOLanguageModel (~13.55M params) — Scaled YOCO-Medium LM (17x larger modern decoder-decoder)
 """
 
-import math
-from typing import Tuple
 
 import torch
 import torch.nn as nn

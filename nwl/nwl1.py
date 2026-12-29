@@ -16,7 +16,7 @@ A fast, architecture-agnostic, scale-invariant Learned Optimizer featuring:
 import math
 import random
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 import numpy as np
 import torch
@@ -33,8 +33,6 @@ from nwl.triton_fused import (
     build_flat_block_map,
     triton_flat_pass1_moments_stats,
     triton_flat_pass2_micro_update,
-    triton_fused_pass1_moments_stats,
-    triton_fused_pass2_micro_update,
 )
 
 N_GLOBAL_F_V4 = 14

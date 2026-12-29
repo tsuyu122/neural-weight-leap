@@ -36,7 +36,7 @@ from nwl.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare
 from nwl.models import ResNetTiny, YOCOLanguageModel
 from nwl.models_v2 import build_llama_proxy, build_vit_cifar, build_vit_proxy
 from nwl.models_v4 import LoRAAdaptedLM, build_sparse_moe_large
-from nwl.nwl2 import NWL2, NWL2Config, NWL2Editor, save_nwl2_checkpoint, train_nwl2_persistent_pool
+from nwl.nwl2 import NWL2, NWL2Config, save_nwl2_checkpoint, train_nwl2_persistent_pool
 from nwl.spectral import build_normuon_optimizer
 
 
