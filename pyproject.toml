@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neural-weight-leap"
-version = "2.0.0"
+version = "2.1.0"
 description = "NWL-2 (1.0M): learned optimizer modulator over Polar-Express NorMuon/Adam, paired with the R6 CUDA-Graph Triton GPU kernel."
 readme = "README.md"
 license = {text = "MIT"}
@@ -20,4 +20,4 @@ dev = ["matplotlib>=3.7.0", "torchvision>=0.16.0"]
 qlora = ["transformers>=4.45.0", "peft>=0.13.0", "bitsandbytes>=0.43.0", "accelerate>=0.34.0"]
 
 [tool.setuptools.packages.find]
-include = ["src*"]
+include = ["nwl*"]

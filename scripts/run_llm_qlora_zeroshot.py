@@ -28,8 +28,8 @@ import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
-from src.muon import build_muon_optimizer
-from src.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
+from nwl.muon import build_muon_optimizer
+from nwl.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
 
 
 def sync():

@@ -3,16 +3,11 @@ Minimal example: load the frozen ~25K-param NeuralOpt checkpoint and use it
 zero-shot to train an arbitrary PyTorch model from scratch (no AdamW/SGD!).
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
+from nwl.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
 
 
 def main():

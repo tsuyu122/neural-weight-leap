@@ -24,9 +24,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from src.editor import extract_tensor_meta
-from src.spectral import normuon_direction, safe_aspect_scale
-from src.triton_fused import (
+from nwl.editor import extract_tensor_meta
+from nwl.spectral import normuon_direction, safe_aspect_scale
+from nwl.triton_fused import (
     HAS_TRITON,
     batched_normuon_directions,
     batched_normuon_group_inplace,
@@ -1354,7 +1354,7 @@ def train_nwl1_3stage(
 
         if warmup > 0:
             # On-policy spectral warmup (NorMuon + Cosine) so Stage B sees true spectral trajectories!
-            from src.spectral import build_normuon_optimizer
+            from nwl.spectral import build_normuon_optimizer
             w_opt = build_normuon_optimizer(mdl, muon_lr=0.018, adam_lr=0.0025, wd=1e-4, ns_steps=5)
             base_w_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in w_opt.param_groups]
             for ws in range(1, warmup + 1):

@@ -1,9 +1,9 @@
-"""Unit tests for batched Polar-Express NorMuon (`src/triton_fused.py`)."""
+"""Unit tests for batched Polar-Express NorMuon (`nwl/triton_fused.py`)."""
 import unittest
 import torch
 
-from src.spectral import normuon_direction
-from src.triton_fused import batched_normuon_directions
+from nwl.spectral import normuon_direction
+from nwl.triton_fused import batched_normuon_directions
 
 
 class TestTritonFused(unittest.TestCase):

@@ -2,7 +2,7 @@
 Drop-in PyTorch `torch.optim.Optimizer` Wrapper for NWL-1 / NWL-1.5 + R5.1
 ==========================================================================
 Usage:
-    from src.optim import NWL1
+    from nwl.optim import NWL1
     opt = NWL1(model, total_steps=1000)   # auto-loads bundled 411 KB checkpoint!
 
     for step in range(1000):
@@ -20,8 +20,8 @@ import torch
 import torch.nn as nn
 from safetensors.torch import load_file
 
-from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
-from src.nwl2 import NWL2, NWL2Editor, load_nwl2_checkpoint  # re-export NWL2 alongside NWL1
+from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
+from nwl.nwl2 import NWL2, NWL2Editor, load_nwl2_checkpoint  # re-export NWL2 alongside NWL1
 
 
 def _default_checkpoint_path() -> str:

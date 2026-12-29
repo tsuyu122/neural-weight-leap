@@ -8,16 +8,11 @@ Run from repo root:
     python examples/quickstart_nwl2.py
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import torch
 import torch.nn.functional as F
 
-from src.models_v4 import SparseMoETransformer
-from src.nwl2 import NWL2
+from nwl.models_v4 import SparseMoETransformer
+from nwl.nwl2 import NWL2
 
 
 def main():

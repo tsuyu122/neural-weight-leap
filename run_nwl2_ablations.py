@@ -31,13 +31,13 @@ import torch.nn.functional as F
 from torch.func import functional_call
 
 from run_nwl1 import build_proxy_soup
-from src.data_v2 import load_alice_corpus, make_quad_spec
-from src.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_cls_fns, make_lm_fns
-from src.models import ResNetTiny, YOCOLanguageModel
-from src.models_v2 import build_llama_proxy, build_vit_cifar, build_vit_proxy
-from src.models_v4 import LoRAAdaptedLM, build_sparse_moe_large
-from src.nwl2 import NWL2, NWL2Config, NWL2Editor, save_nwl2_checkpoint, train_nwl2_persistent_pool
-from src.spectral import build_normuon_optimizer
+from nwl.data_v2 import load_alice_corpus, make_quad_spec
+from nwl.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_cls_fns, make_lm_fns
+from nwl.models import ResNetTiny, YOCOLanguageModel
+from nwl.models_v2 import build_llama_proxy, build_vit_cifar, build_vit_proxy
+from nwl.models_v4 import LoRAAdaptedLM, build_sparse_moe_large
+from nwl.nwl2 import NWL2, NWL2Config, NWL2Editor, save_nwl2_checkpoint, train_nwl2_persistent_pool
+from nwl.spectral import build_normuon_optimizer
 
 
 def sync():
@@ -98,7 +98,7 @@ def build_proxy_soup_v2(fmnist, shkspr, device: torch.device, paired_val: bool =
     lora_tpl = [s for s in soup if s["name"] == "LoRA-LM"][0]
     cls_tpl = [s for s in soup if s["name"] == "CompactCNN"][0]
 
-    from src.models import YOCOLanguageModel
+    from nwl.models import YOCOLanguageModel
     soup.append({"name": "YOCO-Mini", "factory": lambda: YOCOLanguageModel(vocab_size=vs, dim=128, n_self=2, n_cross=2, n_heads=4), "make_fns": lm_tpl["make_fns"], "func_loss": lm_tpl["func_loss"], "val_func_loss": lm_tpl["val_func_loss"]})
     soup.append({"name": "LlamaMini", "factory": lambda: build_llama_proxy(vs), "make_fns": lm_tpl["make_fns"], "func_loss": lm_tpl["func_loss"], "val_func_loss": lm_tpl["val_func_loss"]})
     soup.append({"name": "LoRA-LM-r8", "factory": lambda: LoRAAdaptedLM(vocab_size=vs, d=128, n_layers=3, r=8), "make_fns": lora_tpl["make_fns"], "func_loss": lora_tpl["func_loss"], "val_func_loss": lora_tpl["val_func_loss"]})
@@ -125,8 +125,8 @@ def build_proxy_soup_v2(fmnist, shkspr, device: torch.device, paired_val: bool =
 
 def build_proxy_soup_v27(fmnist, shkspr, device: torch.device, paired_val: bool = True):
     """NWL-2.7 soup: adds ResNetProxy (skip-conv GNResBlock) + SparseMoE-8E (matching SparseMoE-Large routing)."""
-    from src.models import ResNetProxy
-    from src.models_v4 import SparseMoETransformer
+    from nwl.models import ResNetProxy
+    from nwl.models_v4 import SparseMoETransformer
     soup = build_proxy_soup_v2(fmnist, shkspr, device, paired_val=False)
     vs = shkspr["vocab_size"]
     lm_tpl = [s for s in soup if s["name"] == "DenseGQA"][0]

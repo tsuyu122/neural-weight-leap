@@ -32,11 +32,11 @@ import torch.nn.functional as F
 from safetensors.torch import load_file, save_file
 from torch.func import functional_call
 
-from src.nwl1 import extract_tensor_meta_v4
-from src.spectral import build_normuon_optimizer, normuon_direction
-from src.triton_fused import HAS_TRITON, build_flat_block_map
-import src.triton_r6 as _r6
-from src.triton_r6 import (
+from nwl.nwl1 import extract_tensor_meta_v4
+from nwl.spectral import build_normuon_optimizer, normuon_direction
+from nwl.triton_fused import HAS_TRITON, build_flat_block_map
+import nwl.triton_r6 as _r6
+from nwl.triton_r6 import (
     R6_P2_BLOCK,
     batched_normuon_group_inplace_r6,
     triton_r6_flat_pass1,

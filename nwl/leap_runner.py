@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.editor import (
+from nwl.editor import (
     GlobalLossTracker,
     HierarchicalLeapEditor,
     M_HIST,
@@ -21,7 +21,7 @@ from src.editor import (
     N_TENSOR_F,
     OnlineTrajectoryState,
 )
-from src.muon import MuonAdamW, build_muon_optimizer
+from nwl.muon import MuonAdamW, build_muon_optimizer
 
 
 def cuda_sync(device: torch.device):

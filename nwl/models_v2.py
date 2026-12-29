@@ -1,5 +1,5 @@
 """
-NWL-2 Second-Generation Architectures (`src/models_v2.py`)
+NWL-2 Second-Generation Architectures (`nwl/models_v2.py`)
 ==========================================================
 Pure weight-parameterized (no BatchNorm) modern architectures for NWL-2
 meta-training, generalization benchmarks, and long-horizon validation:
@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.models_v4 import RMSNorm, SwiGLU
+from nwl.models_v4 import RMSNorm, SwiGLU
 
 
 # ==============================================================================

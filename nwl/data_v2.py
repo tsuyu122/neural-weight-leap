@@ -1,5 +1,5 @@
 """
-NWL-2 Dataset Helpers (`src/data_v2.py`)
+NWL-2 Dataset Helpers (`nwl/data_v2.py`)
 ========================================
 Adds real pretraining text streams (FineWeb-Edu sample cached cleanly as bytes
 or GPT-2 BPE tokens) plus unseen Alice in Wonderland and synthetic quadratic
@@ -109,7 +109,7 @@ def load_fineweb_edu_tokens(
 
 
 def make_quad_spec(rows: int = 96, cols: int = 96, log_kappa: float = 3.5, noise_scale: float = 0.05):
-    from src.models_v2 import IllConditionedQuad
+    from nwl.models_v2 import IllConditionedQuad
 
     def factory():
         return IllConditionedQuad(rows=rows, cols=cols, log_kappa=log_kappa, seed=int(log_kappa * 100) + rows)

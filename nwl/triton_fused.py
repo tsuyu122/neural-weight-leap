@@ -1,5 +1,5 @@
 """
-R5 Fused GPU Execution Kernel for NWL-1 1.0 (`src/triton_fused.py`)
+R5 Fused GPU Execution Kernel for NWL-1 1.0 (`nwl/triton_fused.py`)
 ===================================================================
 The **R5** Triton engine executes NWL-1 at near-hardware roofline speed on GPU:
   1) `triton_flat_pass1_moments_stats` (1 global launch across ALL tensors):
@@ -20,7 +20,7 @@ from typing import Dict, List, Optional, Tuple
 
 import torch
 
-from src.spectral import POLAR_EXPRESS_COEFFS
+from nwl.spectral import POLAR_EXPRESS_COEFFS
 
 try:
     import triton

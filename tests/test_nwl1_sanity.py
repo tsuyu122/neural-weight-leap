@@ -6,15 +6,15 @@ import unittest
 import torch
 import torch.nn.functional as F
 
-from src.models_v4 import (
+from nwl.models_v4 import (
     DenseGQATransformer,
     HybridO1MoDTransformer,
     LoRAAdaptedLM,
     SparseMoETransformer,
     build_sparse_moe_large,
 )
-from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor, extract_tensor_meta_v4
-from src.spectral import build_normuon_optimizer, polar_express_orthogonalize, safe_aspect_scale
+from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor, extract_tensor_meta_v4
+from nwl.spectral import build_normuon_optimizer, polar_express_orthogonalize, safe_aspect_scale
 
 
 class TestNWL1Sanity(unittest.TestCase):

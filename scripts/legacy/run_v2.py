@@ -35,7 +35,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision import datasets, transforms
 
-from src.models import (
+from nwl.models import (
     CompactCNN,
     ConvAutoencoder,
     ResNetTiny,
@@ -43,7 +43,7 @@ from src.models import (
     YOCOLanguageModel,
     count_params,
 )
-from src.leap_runner import (
+from nwl.leap_runner import (
     record_leap_dataset_for_task,
     run_wallclock_benchmark,
     time_to_target,

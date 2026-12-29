@@ -1,5 +1,5 @@
 """
-R6 Fused GPU Execution Kernel for NWL-2 (`src/triton_r6.py`)
+R6 Fused GPU Execution Kernel for NWL-2 (`nwl/triton_r6.py`)
 ============================================================
 Extends R5.1 with zero extra kernel launches:
   1) `batched_normuon_group_inplace_r6`:
@@ -29,8 +29,8 @@ from typing import Optional, Tuple
 
 import torch
 
-from src.spectral import POLAR_EXPRESS_COEFFS
-from src.triton_fused import HAS_TRITON, build_flat_block_map
+from nwl.spectral import POLAR_EXPRESS_COEFFS
+from nwl.triton_fused import HAS_TRITON, build_flat_block_map
 
 if HAS_TRITON:
     import triton
@@ -1486,7 +1486,7 @@ R6_P2_WARPS = 4
 _r6_wcache = {}
 
 # ------------------------------------------------------------------------------
-# R6-opt round 2: runtime switches read by `FastLiveNWL2Optimizer` (src/nwl2.py).
+# R6-opt round 2: runtime switches read by `FastLiveNWL2Optimizer` (nwl/nwl2.py).
 #   R6_P1_BLOCK / R6_P1_WARPS : Pass-1 block map + launch config (read at optimizer init).
 #   R6_U_IN_G    : NorMuon writes U into the G staging buffer (no separate U buffers, -2 B per
 #                  2D param of VRAM); Polar Express then iterates in place (read at init).

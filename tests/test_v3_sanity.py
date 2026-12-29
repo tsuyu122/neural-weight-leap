@@ -5,8 +5,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.editor import GlobalLossTracker, HierarchicalLeapEditor, OnlineTrajectoryState
-from src.models import (
+from nwl.editor import GlobalLossTracker, HierarchicalLeapEditor, OnlineTrajectoryState
+from nwl.models import (
     CompactCNN,
     ConvAutoencoder,
     ResNetTiny,
@@ -15,8 +15,8 @@ from src.models import (
     YOCOLanguageModel,
     count_params,
 )
-from src.muon import build_muon_optimizer
-from src.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
+from nwl.muon import build_muon_optimizer
+from nwl.neural_opt import HierarchicalNeuralOptimizer, LiveNeuralOptimizer
 
 
 class TestNeuralWeightLeapV3(unittest.TestCase):

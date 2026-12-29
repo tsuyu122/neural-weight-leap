@@ -4,9 +4,9 @@ import unittest
 import torch
 import torch.nn as nn
 
-from src.models import CompactCNN
-from src.nwl1 import NWL1Editor
-from src.optim import NWL1
+from nwl.models import CompactCNN
+from nwl.nwl1 import NWL1Editor
+from nwl.optim import NWL1
 
 
 class TestNWL15API(unittest.TestCase):

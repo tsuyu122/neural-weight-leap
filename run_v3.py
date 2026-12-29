@@ -39,19 +39,19 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from src.editor import (
+from nwl.editor import (
     GlobalLossTracker,
     HierarchicalLeapEditor,
     M_HIST,
     OnlineTrajectoryState,
     finetune_leap_with_meta_loss,
 )
-from src.leap_runner import (
+from nwl.leap_runner import (
     cuda_sync,
     record_leap_dataset_for_task,
     train_leap_editor,
 )
-from src.models import (
+from nwl.models import (
     CompactCNN,
     ConvAutoencoder,
     ResNetTiny,
@@ -61,13 +61,13 @@ from src.models import (
     build_yoco_large_probe,
     count_params,
 )
-from src.muon import MuonAdamW, build_muon_optimizer
-from src.neural_opt import (
+from nwl.muon import MuonAdamW, build_muon_optimizer
+from nwl.neural_opt import (
     HierarchicalNeuralOptimizer,
     LiveNeuralOptimizer,
     train_neural_optimizer_2stage,
 )
-from src.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_ae_fns, make_cls_fns, make_lm_fns
+from nwl.datasets import load_cifar10, load_fashion_mnist, load_tiny_shakespeare, make_ae_fns, make_cls_fns, make_lm_fns
 
 
 # ==============================================================================

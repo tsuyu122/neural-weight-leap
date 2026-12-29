@@ -24,10 +24,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from src.data_v2 import load_fineweb_edu_tokens
-from src.models_v2 import build_llama_35m
-from src.nwl2 import NWL2, load_nwl2_checkpoint
-from src.spectral import build_normuon_optimizer
+from nwl.data_v2 import load_fineweb_edu_tokens
+from nwl.models_v2 import build_llama_35m
+from nwl.nwl2 import NWL2, load_nwl2_checkpoint
+from nwl.spectral import build_normuon_optimizer
 
 
 def sync():

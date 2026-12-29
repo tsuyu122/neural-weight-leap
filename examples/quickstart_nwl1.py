@@ -10,16 +10,11 @@ Run from repo root:
     python examples/quickstart_nwl1.py
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import torch
 import torch.nn.functional as F
 
-from src.models_v4 import SparseMoETransformer
-from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
+from nwl.models_v4 import SparseMoETransformer
+from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
 
 
 def main():

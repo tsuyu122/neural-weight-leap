@@ -33,7 +33,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from src.datasets import (
+from nwl.datasets import (
     load_cifar10,
     load_fashion_mnist,
     load_tiny_shakespeare,
@@ -41,7 +41,7 @@ from src.datasets import (
     make_cls_fns,
     make_lm_fns,
 )
-from src.models import (
+from nwl.models import (
     CompactCNN,
     ConvAutoencoder,
     ResNetTiny,
@@ -49,15 +49,15 @@ from src.models import (
     YOCOLanguageModel,
     count_params,
 )
-from src.models_v4 import (
+from nwl.models_v4 import (
     DenseGQATransformer,
     HybridO1MoDTransformer,
     LoRAAdaptedLM,
     SparseMoETransformer,
     build_sparse_moe_large,
 )
-from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor, train_nwl1_3stage
-from src.spectral import build_normuon_optimizer
+from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor, train_nwl1_3stage
+from nwl.spectral import build_normuon_optimizer
 
 
 def sync():

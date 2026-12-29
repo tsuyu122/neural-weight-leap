@@ -27,11 +27,11 @@ import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file
 
-from src.datasets import load_cifar10, make_cls_fns, make_lm_fns
-from src.models import ResNetTiny, YOCOLanguageModel
-from src.models_v4 import build_sparse_moe_large
-from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
-from src.spectral import build_normuon_optimizer
+from nwl.datasets import load_cifar10, make_cls_fns, make_lm_fns
+from nwl.models import ResNetTiny, YOCOLanguageModel
+from nwl.models_v4 import build_sparse_moe_large
+from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
+from nwl.spectral import build_normuon_optimizer
 
 
 def sync():

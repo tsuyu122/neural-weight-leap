@@ -14,7 +14,7 @@ Training (2 stages, on SMALL 171k–804k models ONLY):
   - Stage B: Differentiable 3-step unrolled meta-training directly on target loss
              via `torch.func.functional_call`.
              NOTE (v3 limitation): curvature features in v3 Stage B were fixed placeholders
-             and inner/outer batches shared the probe split; see `src/nwl1.py` for the fixed v4 path.
+             and inner/outer batches shared the probe split; see `nwl/nwl1.py` for the fixed v4 path.
 """
 
 import math
@@ -28,8 +28,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.func import functional_call
 
-from src.editor import GlobalLossTracker, N_GLOBAL_F, N_TENSOR_F, extract_tensor_meta
-from src.muon import zeropower_via_newtonschulz5
+from nwl.editor import GlobalLossTracker, N_GLOBAL_F, N_TENSOR_F, extract_tensor_meta
+from nwl.muon import zeropower_via_newtonschulz5
 
 N_OPT_PARAM_PURE = 7   # [g_enc, m1_enc, m2_enc, log_rms_g, adam_dir, w_norm, sign_g]
 N_OPT_PARAM_MUON = 8   # + [u_ns_scaled]

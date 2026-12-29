@@ -20,9 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import torch
 import torch.nn as nn
 
-from src.nwl2 import NWL2, NWL2Config, NWL2Editor
-from src.triton_fused import HAS_TRITON
-import src.triton_r6 as _r6
+from nwl.nwl2 import NWL2, NWL2Config, NWL2Editor
+from nwl.triton_fused import HAS_TRITON
+import nwl.triton_r6 as _r6
 
 HAS_CUDA_TRITON = torch.cuda.is_available() and HAS_TRITON
 

@@ -20,8 +20,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from src.nwl2 import NWL2, load_nwl2_checkpoint
-from src.spectral import build_normuon_optimizer
+from nwl.nwl2 import NWL2, load_nwl2_checkpoint
+from nwl.spectral import build_normuon_optimizer
 
 
 def main():

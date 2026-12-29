@@ -4,7 +4,7 @@ import unittest
 import torch
 import torch.nn.functional as F
 
-from src.models_v2 import (
+from nwl.models_v2 import (
     IllConditionedQuad,
     build_llama_35m,
     build_llama_medium,
@@ -12,14 +12,14 @@ from src.models_v2 import (
     build_vit_cifar,
     build_vit_proxy,
 )
-from src.nwl2 import (
+from nwl.nwl2 import (
     NWL2,
     NWL2Config,
     NWL2Editor,
     load_nwl2_checkpoint,
     save_nwl2_checkpoint,
 )
-from src.triton_r6 import batched_polar_express_with_cond
+from nwl.triton_r6 import batched_polar_express_with_cond
 
 
 class TestNWL2Sanity(unittest.TestCase):
@@ -126,8 +126,8 @@ class TestNWL2Sanity(unittest.TestCase):
 
     def test_zero_grad_fp16_safety(self):
         # Regression test for QLoRA step-1 freeze bug: lora_B == 0 -> grad(lora_A) == 0 -> FP16 +inf * 0 = NaN
-        from src.triton_fused import batched_normuon_group_inplace
-        from src.triton_r6 import batched_normuon_group_inplace_r6
+        from nwl.triton_fused import batched_normuon_group_inplace
+        from nwl.triton_r6 import batched_normuon_group_inplace_r6
 
         for fn_name, fn in [("r5", batched_normuon_group_inplace), ("r6", batched_normuon_group_inplace_r6)]:
             G = torch.zeros(2, 16, 64, dtype=torch.float16)
@@ -179,7 +179,7 @@ class TestNWL2Sanity(unittest.TestCase):
 
     def test_gradscaler_set_loss_and_warnings(self):
         import warnings
-        from src.optim import NWL2 as NWL2ReExport
+        from nwl.optim import NWL2 as NWL2ReExport
         self.assertIs(NWL2ReExport, NWL2)
 
         ed = NWL2Editor(NWL2Config(d_tensor=64, n_blocks=1, n_heads=4))

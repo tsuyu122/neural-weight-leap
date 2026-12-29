@@ -25,8 +25,8 @@ import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
-from src.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
-from src.spectral import build_normuon_optimizer
+from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
+from nwl.spectral import build_normuon_optimizer
 
 
 def sync():
