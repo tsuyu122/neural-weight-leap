@@ -17,7 +17,7 @@ from nwl.triton_r6 import R6_P2_BLOCK, batched_normuon_group_inplace_r6, triton_
 import nwl.triton_r6 as _r6
 from nwl.nwl2.config import N_GLOBAL_F_V2
 from nwl.nwl2.tracker import GlobalLossTrackerV2
-from nwl.nwl2.editor import NWL2Editor, _make_static_meta, load_nwl2_checkpoint
+from nwl.nwl2.editor import NWL2Editor, _make_static_meta, _nesterov_grad, load_nwl2_checkpoint
 
 
 class FastLiveNWL2Optimizer:
@@ -54,6 +54,9 @@ class FastLiveNWL2Optimizer:
         all_bf16 = len(self.params) > 0 and all(p.dtype == torch.bfloat16 and p.is_contiguous() for p in self.params)
         self._w_bf16 = all_bf16
         self.use_triton = use_triton and HAS_TRITON and (device.type == "cuda") and (all_fp32 or all_bf16)
+        if self.use_triton and self.cfg.base_momentum != "ema":
+            warnings.warn("R6 only implements base_momentum='ema'; using the PyTorch path.", UserWarning, stacklevel=2)
+            self.use_triton = False
         self.state_dtype = torch.float16 if (self.use_triton and quant_states) else torch.float32
 
         self._has_native_bf16 = (device.type == "cuda" and torch.cuda.get_device_capability(device)[0] >= 8)
@@ -356,7 +359,7 @@ class FastLiveNWL2Optimizer:
             saved_sc = (mk_t, self._spec_cond_t[mk_t].clone(), self._inv_u_all[mk_t].clone())
         inv_u_b, cond_b = batched_normuon_group_inplace_r6(
             self._bmm_g_bufs[g_idx], V, self._bmm_u_bufs[g_idx],
-            beta2=0.95, steps=self.ns_steps, has_row_v=self._bmm_has_v[g_idx], inplace_g=self._u_in_g,
+            beta2=self.cfg.base_beta2, steps=self.ns_steps, has_row_v=self._bmm_has_v[g_idx], inplace_g=self._u_in_g,
             row_scale_out=self._bmm_rs_bufs[g_idx] if self._row_scale else None,
             scatter_out=((tids, self._inv_u_all, self._spec_cond_t if self.cfg.use_spectral_cond else None)
                          if self._row_scale else None),
@@ -542,9 +545,9 @@ class FastLiveNWL2Optimizer:
             adam_dir = (m1f / (rmsf + 1e-6)).clamp(-5.0, 5.0)
             s_cond = torch.zeros((), device=self.device)
             if m["is_muon_eligible"]:
-                g_nes = gd + m2_bc * 0.95
+                g_nes = _nesterov_grad(self.cfg, gd, st["m2"], m2_bc)
                 g_2d = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
-                u_n, n_rv = normuon_direction(g_2d, st["rv"], beta2=0.95, steps=self.ns_steps)
+                u_n, n_rv = normuon_direction(g_2d, st["rv"], beta2=self.cfg.base_beta2, steps=self.ns_steps)
                 st["rv"] = n_rv
                 u_flat = u_n.reshape(-1).float()
                 u_rms = torch.sqrt((u_flat * u_flat).mean() + 1e-16)

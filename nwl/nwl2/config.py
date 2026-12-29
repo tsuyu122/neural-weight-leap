@@ -28,6 +28,17 @@ class NWL2Config:
     init_lr_2d: float = 0.018
     init_lr_low_rank: float = 0.0035
     init_lr_1d: float = 0.0025
+    # Base direction of the Polar-Express NorMuon branch. The defaults reproduce NWL-2.
+    #   "ema": g_nes = g + 0.95 * EMA(g), bias-corrected (what NWL-2 does)
+    #   "sum": g_nes = g + 0.95 * sum-buffer momentum (classic NorMuon; PyTorch path only, no R6)
+    base_momentum: str = "ema"
+    base_beta2: float = 0.95            # EMA factor of the NorMuon per-row variance
+
+    def __post_init__(self):
+        if self.base_momentum not in ("ema", "sum"):
+            raise ValueError(f"base_momentum must be 'ema' or 'sum', got {self.base_momentum!r}")
+        if not 0.0 <= self.base_beta2 < 1.0:
+            raise ValueError(f"base_beta2 must be in [0, 1), got {self.base_beta2}")
 
     def to_dict(self) -> dict:
         return asdict(self)

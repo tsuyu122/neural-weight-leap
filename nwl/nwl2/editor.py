@@ -184,6 +184,14 @@ def load_nwl2_checkpoint(path_safetensors: str, device: torch.device) -> NWL2Edi
     return editor
 
 
+def _nesterov_grad(cfg: NWL2Config, grad: torch.Tensor, m2_raw: torch.Tensor, m2_bc: torch.Tensor) -> torch.Tensor:
+    """Nesterov gradient fed to Polar Express. `m2_raw` is the 0.95 EMA of the gradient."""
+    if cfg.base_momentum == "sum":
+        # EMA(0.95) == 0.05 * sum-buffer, so the sum buffer needs no extra state.
+        return grad + m2_raw * (0.95 / 0.05)
+    return grad + m2_bc * 0.95
+
+
 def _make_static_meta(meta: List[dict], device: torch.device, scale_invariant: bool = False) -> torch.Tensor:
     return torch.tensor([
         [m["ndim_norm"], m["is_bias"], m["is_norm"],

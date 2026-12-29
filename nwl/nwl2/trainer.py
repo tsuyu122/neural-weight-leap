@@ -13,7 +13,7 @@ from nwl.nwl1 import extract_tensor_meta_v4
 from nwl.spectral import build_normuon_optimizer, normuon_direction
 from nwl.nwl2.config import NWL2Config
 from nwl.nwl2.tracker import GlobalLossTrackerV2
-from nwl.nwl2.editor import NWL2Editor, _make_static_meta
+from nwl.nwl2.editor import NWL2Editor, _make_static_meta, _nesterov_grad
 
 
 def _build_diff_stats_v2(
@@ -66,9 +66,9 @@ def _build_diff_stats_v2(
         adam_dir = (m1f / (rmsf + 1e-6)).clamp(-5.0, 5.0)
         s_cond = torch.zeros((), device=device)
         if m["is_muon_eligible"]:
-            g_nes = gd + m2_bc * 0.95
+            g_nes = _nesterov_grad(cfg, gd, m2_n, m2_bc)
             g_2d = g_nes.view(g_nes.shape[0], -1) if g_nes.ndim > 2 else g_nes
-            u_norm, rv_n = normuon_direction(g_2d, rv, beta2=0.95, steps=ns_steps)
+            u_norm, rv_n = normuon_direction(g_2d, rv, beta2=cfg.base_beta2, steps=ns_steps)
             u_flat = u_norm.reshape(-1).float()
             u_rms = torch.sqrt((u_flat * u_flat).mean() + 1e-16)
             u_feat = (u_flat / torch.clamp_min(u_rms, 1e-6)).clamp(-5.0, 5.0)
