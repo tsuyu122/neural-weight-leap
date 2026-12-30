@@ -7,6 +7,7 @@
 
 ### Added
 - `scripts/original/`: the recovered training and control scripts, and the raw AdamW results.
+- NWL-2.5 evaluation: negative result in `docs/nwl25-results.md`, raw data in `results/nwl25/`.
 
 ### Fixed
 - The NorMuon-EMA control and the NWL-2.5 evaluation now match the original protocol.

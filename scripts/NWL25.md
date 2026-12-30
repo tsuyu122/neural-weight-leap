@@ -1,6 +1,6 @@
 # NWL-2.5 experiment
 
-**Status: under evaluation. No NWL-2.5 checkpoint is released and no gain is claimed.**
+**Status: evaluated on 2026-12-30 and not released. See [the negative result](../docs/nwl25-results.md).**
 
 ## Why
 
@@ -11,9 +11,7 @@ The [original control script](original/fineweb_ema_control.py) shows that moment
 EMA (0.95) match NWL-2; `b2=0.99` was Adam's second beta. The main remaining difference is weight
 decay: NWL-2 learns it with a ceiling of 0.004.
 
-The candidate is `NWL27_wd05_a20`, trained on 2026-12-27 with `max_wd=0.08`. An earlier attempt to
-also raise `base_beta2` to 0.99 (`train_nwl25.py`) rested on a misreading of the label and is not
-being evaluated.
+The candidate was `NWL27_wd05_a20`, trained on 2026-12-27 with `max_wd=0.08`.
 
 The reference protocol is 4,096 tokens per step (batch 8, length 256, 2 accumulation) on 25M tokens of
 FineWeb-Edu. `eval_nwl25.py` uses it.

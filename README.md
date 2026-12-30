@@ -13,12 +13,13 @@ revision of the Triton + CUDA-Graph implementation for NVIDIA cards.
 classic (sum-buffer) NorMuon in the longest run here, Llama-32M on FineWeb-Edu.
 
 **Where it does not:** a NorMuon control with the same momentum form, a 0.99 second factor and
-`wd=0.05` beat it in that run (4.5599 vs 4.6478), and NorMuon + cosine beats it on most short tasks.
+`wd=0.05` beat it in that run (4.5599 vs 4.6478; 4.5645 vs 4.6494 in a 3-seed re-run), and NorMuon + cosine
+beats it on most short tasks.
 
 ## Status
 
 Research project. The released checkpoint is `checkpoints/nwl2-1m.safetensors`. An NWL-2.5 candidate
-aimed at the gap above is being evaluated ([`scripts/NWL25.md`](scripts/NWL25.md)).
+aimed at the gap above did not pass its release criterion ([negative result](docs/nwl25-results.md)).
 
 ## Results
 

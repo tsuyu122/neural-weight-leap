@@ -1,0 +1,89 @@
+{
+  "gpu": "Tesla T4",
+  "ckpt": "/content/nwl/checkpoints/nwl2-1m.safetensors",
+  "steps": 80,
+  "results": {
+    "nwl2_raw_1x": {
+      "start_loss": 2.5929,
+      "start_ppl": 13.37,
+      "end_loss": 2.2396,
+      "end_ppl": 9.39,
+      "best_loss": 2.2396,
+      "wall_sec": 87.8,
+      "ms_per_step": 1097.7,
+      "curve": [
+        {
+          "step": 0,
+          "loss": 2.5929,
+          "ppl": 13.37
+        },
+        {
+          "step": 10,
+          "loss": 2.4692,
+          "ppl": 11.81
+        },
+        {
+          "step": 20,
+          "loss": 2.3754,
+          "ppl": 10.76
+        },
+        {
+          "step": 40,
+          "loss": 2.2754,
+          "ppl": 9.73
+        },
+        {
+          "step": 60,
+          "loss": 2.2511,
+          "ppl": 9.5
+        },
+        {
+          "step": 80,
+          "loss": 2.2396,
+          "ppl": 9.39
+        }
+      ]
+    },
+    "nwl2_no_horizon": {
+      "start_loss": 2.5929,
+      "start_ppl": 13.37,
+      "end_loss": 2.2525,
+      "end_ppl": 9.51,
+      "best_loss": 2.2187,
+      "wall_sec": 81.9,
+      "ms_per_step": 1023.6,
+      "curve": [
+        {
+          "step": 0,
+          "loss": 2.5929,
+          "ppl": 13.37
+        },
+        {
+          "step": 10,
+          "loss": 2.4611,
+          "ppl": 11.72
+        },
+        {
+          "step": 20,
+          "loss": 2.3569,
+          "ppl": 10.56
+        },
+        {
+          "step": 40,
+          "loss": 2.2529,
+          "ppl": 9.52
+        },
+        {
+          "step": 60,
+          "loss": 2.2187,
+          "ppl": 9.2
+        },
+        {
+          "step": 80,
+          "loss": 2.2525,
+          "ppl": 9.51
+        }
+      ]
+    }
+  }
+}
