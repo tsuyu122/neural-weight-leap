@@ -171,7 +171,7 @@ def eval_run(make_m, make_f, method: str, editor, device, num_steps: int, seed: 
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "normuon_ema":
         from scripts.nwl25_common import build_normuon_ema
-        opt = build_normuon_ema(model, muon_lr=lr, adam_lr=0.0025, wd=0.05, beta2=0.99)
+        opt = build_normuon_ema(model, muon_lr=lr, adam_lr=0.0025, wd=0.05, adam_beta2=0.99)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "nwl2":
         opt = NWL2(model, editor=editor, lr_mult=1.0, total_steps=total_steps)

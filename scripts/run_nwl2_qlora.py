@@ -93,7 +93,7 @@ def main():
         elif method == "normuon":
             opt = build_normuon_optimizer(m, muon_lr=0.005, adam_lr=5e-4, wd=1e-4, ns_steps=5)
         elif method == "normuon_ema":
-            opt = build_normuon_ema(m, muon_lr=0.005, adam_lr=5e-4, wd=1e-4, beta2=0.99)
+            opt = build_normuon_ema(m, muon_lr=0.005, adam_lr=5e-4, wd=1e-4, adam_beta2=0.99)
         elif method == "nwl2_raw_1x":
             ed = load_nwl2_checkpoint(args.ckpt, device)
             opt = NWL2(m, editor=ed, lr_mult=1.0, total_steps=args.steps, ns_steps=5)

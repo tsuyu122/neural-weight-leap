@@ -1,0 +1,167 @@
+{
+  "gpu": "Tesla T4",
+  "note": "AdamW_Cos entries extracted unchanged from two benchmark runs on the same suite.",
+  "AdamW_Cos": {
+    "YOCO_Alice_150": {
+      "loss_mean": 2.2783,
+      "loss_std": 0.0111,
+      "best_mean": 2.2783,
+      "ms_mean": 30.73,
+      "runs": [
+        {
+          "loss": 2.2788,
+          "best_loss": 2.2788,
+          "ppl": 9.77,
+          "acc": null,
+          "ms_per_step": 35.86
+        },
+        {
+          "loss": 2.2916,
+          "best_loss": 2.2916,
+          "ppl": 9.89,
+          "acc": null,
+          "ms_per_step": 29.02
+        },
+        {
+          "loss": 2.2645,
+          "best_loss": 2.2645,
+          "ppl": 9.63,
+          "acc": null,
+          "ms_per_step": 27.32
+        }
+      ],
+      "ppl_mean": 9.76
+    },
+    "MoE_Alice_120": {
+      "loss_mean": 2.3452,
+      "loss_std": 0.0034,
+      "best_mean": 2.3452,
+      "ms_mean": 125.69,
+      "runs": [
+        {
+          "loss": 2.35,
+          "best_loss": 2.35,
+          "ppl": 10.49,
+          "acc": null,
+          "ms_per_step": 130.52
+        },
+        {
+          "loss": 2.3432,
+          "best_loss": 2.3432,
+          "ppl": 10.41,
+          "acc": null,
+          "ms_per_step": 121.75
+        },
+        {
+          "loss": 2.3423,
+          "best_loss": 2.3423,
+          "ppl": 10.41,
+          "acc": null,
+          "ms_per_step": 124.79
+        }
+      ],
+      "ppl_mean": 10.44
+    },
+    "ResNet_CIFAR_120": {
+      "loss_mean": 2.0284,
+      "loss_std": 0.0321,
+      "best_mean": 2.0284,
+      "ms_mean": 34.49,
+      "runs": [
+        {
+          "loss": 2.0071,
+          "best_loss": 2.0071,
+          "ppl": 7.44,
+          "acc": 0.2368,
+          "ms_per_step": 40.19
+        },
+        {
+          "loss": 2.0737,
+          "best_loss": 2.0737,
+          "ppl": 7.95,
+          "acc": 0.2205,
+          "ms_per_step": 31.52
+        },
+        {
+          "loss": 2.0043,
+          "best_loss": 2.0043,
+          "ppl": 7.42,
+          "acc": 0.2217,
+          "ms_per_step": 31.77
+        }
+      ],
+      "ppl_mean": 7.6,
+      "acc_mean": 0.2263
+    },
+    "ViT_CIFAR_120": {
+      "loss_mean": 1.7657,
+      "loss_std": 0.0161,
+      "best_mean": 1.7657,
+      "ms_mean": 18.56,
+      "runs": [
+        {
+          "loss": 1.743,
+          "best_loss": 1.743,
+          "ppl": 5.71,
+          "acc": 0.3486,
+          "ms_per_step": 21.04
+        },
+        {
+          "loss": 1.7771,
+          "best_loss": 1.7771,
+          "ppl": 5.91,
+          "acc": 0.3311,
+          "ms_per_step": 17.35
+        },
+        {
+          "loss": 1.777,
+          "best_loss": 1.777,
+          "ppl": 5.91,
+          "acc": 0.3345,
+          "ms_per_step": 17.3
+        }
+      ],
+      "ppl_mean": 5.84,
+      "acc_mean": 0.3381
+    },
+    "YOCO_Shkspr_1000": {
+      "loss_mean": 1.7118,
+      "loss_std": 0.0094,
+      "best_mean": 1.7118,
+      "ms_mean": 29.17,
+      "runs": [
+        {
+          "loss": 1.7024,
+          "best_loss": 1.7024,
+          "ppl": 5.49,
+          "acc": null,
+          "ms_per_step": 29.43
+        },
+        {
+          "loss": 1.7212,
+          "best_loss": 1.7212,
+          "ppl": 5.59,
+          "acc": null,
+          "ms_per_step": 28.91
+        }
+      ],
+      "ppl_mean": 5.54
+    },
+    "MoE_Shkspr_500": {
+      "loss_mean": 2.0843,
+      "loss_std": 0.0,
+      "best_mean": 2.0843,
+      "ms_mean": 120.02,
+      "runs": [
+        {
+          "loss": 2.0843,
+          "best_loss": 2.0843,
+          "ppl": 8.04,
+          "acc": null,
+          "ms_per_step": 120.02
+        }
+      ],
+      "ppl_mean": 8.04
+    }
+  }
+}

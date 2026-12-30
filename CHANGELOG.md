@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- README: AdamW column, what `total_steps` does, both full-step overhead setups, definitions of terms.
+
+### Added
+- `scripts/original/`: the recovered training and control scripts, and the raw AdamW results.
+
+### Fixed
+- The NorMuon-EMA control and the NWL-2.5 evaluation now match the original protocol.
+- Removed the NWL-2.5 notebook, which trained a variant based on a misread run label.
+
 ## 2.1.0 - 2026-12-30
 
 ### Breaking

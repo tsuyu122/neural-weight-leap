@@ -56,8 +56,8 @@ def run_fineweb(args, ckpts, device):
     else:
         from nwl.data_v2 import load_fineweb_edu_tokens
 
-        data = load_fineweb_edu_tokens(args.data_dir, device, max_tokens=12_000_000, use_bpe=True)
-        steps, bs, seq, accum, every = 3000, 8, 256, 4, 250
+        data = load_fineweb_edu_tokens(args.data_dir, device, max_tokens=25_000_000, use_bpe=True)
+        steps, bs, seq, accum, every = 3000, 8, 256, 2, 250  # 4,096 tokens per step, as in the reference
 
     path = os.path.join(args.out_dir, "fineweb.json")
     res = load_json(path)

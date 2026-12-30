@@ -101,7 +101,7 @@ def run_one(method: str, fw_ds: dict, ckpt_path: str, device: torch.device,
         opt = build_normuon_optimizer(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, ns_steps=5)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "normuon_ema_018_25":
-        opt = build_normuon_ema(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, beta2=0.99)
+        opt = build_normuon_ema(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, adam_beta2=0.99)
         base_lrs = [(g["muon_lr"] if g["use_muon"] else g["adam_lr"]) for g in opt.param_groups]
     elif method == "nwl2_horizon":
         editor = load_nwl2_checkpoint(ckpt_path, device)

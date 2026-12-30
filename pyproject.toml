@@ -23,6 +23,7 @@ qlora = ["transformers>=4.45.0", "peft>=0.13.0", "bitsandbytes>=0.43.0", "accele
 include = ["nwl*"]
 
 [tool.ruff]
+extend-exclude = ["scripts/original"]
 target-version = "py39"
 
 [tool.ruff.lint]

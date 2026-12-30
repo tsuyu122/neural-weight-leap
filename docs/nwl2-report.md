@@ -25,8 +25,8 @@ vectors, embeddings and heads.
 Stage A imitates the spectral optimizer with a cosine schedule, sampling the horizon and the virtual
 progress independently (25% without horizon). Stage B unrolls 8 steps on a pool of live models that
 only NWL-2 itself advances (50% with `total_steps=None`), scored on paired held-out batches. The
-script that produced the released checkpoint is not in the repository; `nwl/nwl2/trainer.py` has the
-trainer, and [`scripts/train_nwl25.py`](../scripts/train_nwl25.py) has a reconstructed recipe.
+run that produced the released checkpoint is
+[`scripts/original/train_nwl2_release.py`](../scripts/original/train_nwl2_release.py).
 
 ## Results
 
@@ -46,6 +46,9 @@ Final loss, `lr_mult=1.0`, mean ± std. Source: `multi_arch_results.json`.
 The ViT difference is smaller than the seed spread. A variant trained without the horizon anchor
 (`NWL26_sc_022_noanc`) is worse on all tasks with a horizon and reaches 1.6014 on the 1,000-step task
 with `total_steps=None`.
+
+AdamW + cosine on the same six tasks, in table order: 2.2783, 2.3452, 2.0284, 1.7657, 1.7118, 2.0843
+(one seed on the last), from `multi_arch_adamw.json`.
 
 ### Llama-32M on FineWeb-Edu, 3,000 steps
 
@@ -71,10 +74,11 @@ step 2,000 (4.7574 vs 4.7585) and behind from step 2,250 on.
 
 ![FineWeb-Edu curves](../results/nwl2/fig_nwl2_fineweb_3000.png)
 
-The script of the EMA-momentum controls (the first two rows) is not in the repository. NWL-2 already
-uses that momentum form, so the remaining differences are the second factor (`b2`) and the weight
-decay. Which of the two explains the gap has not been isolated. The follow-up is
-[`scripts/NWL25.md`](../scripts/NWL25.md).
+The EMA-momentum controls (the first two rows) come from
+[`scripts/original/fineweb_ema_control.py`](../scripts/original/fineweb_ema_control.py). Their momentum
+and their row-variance EMA (0.95) are the same as NWL-2's; the `b2=0.99` in the run label is Adam's
+second beta, used on vectors and embeddings. The main remaining difference is weight decay (0.05
+against a learned value capped at 0.004). The follow-up is [`scripts/NWL25.md`](../scripts/NWL25.md).
 
 ### Qwen2.5-3B 4-bit QLoRA, 80 steps
 
@@ -115,7 +119,7 @@ Full training step, Llama-32M, 20 steps (`v2_final_gpu_verify.json`):
 | NWL-2 R6, 3 PE steps | 13.87 ms | 302.5 ms (+0.8%) | 2437.1 MB |
 
 The 3,000-step FineWeb run above recorded a larger overhead (197.7 ms per step for NWL-2 against
-170.0 ms for AdamW, +16%) with a different batch setup.
+170.0 ms for AdamW, +16%), with 4,096 tokens per step and the kernel before its optimization.
 
 The default pass-2 kernel (`cwfast`) uses approximate `tanh`/`log2` and differs from the exact one by
 about 3e-5 relative in the update. `R6_P2_IMPL = "cw"` is bit-exact with the scalar kernel.
@@ -125,8 +129,6 @@ about 3e-5 relative in the update. `R6_P2_IMPL = "cw"` is bit-exact with the sca
 These appeared in the previous README and report, but no file in the repository contains them, so they
 cannot be checked:
 
-- Multi-architecture AdamW + cosine: 2.2783, 2.3452, 2.0284, 1.7657, 1.7118, 2.0843 (table order
-  above). The report states NWL-2 beat AdamW on all six.
 - Multi-architecture NorMuon + cosine at 0.018: 1.7036, 2.0752, 1.2336, 1.5426, 1.6102, 1.7838. At
   this rate the baseline is better than at 0.022 on ResNet, ViT, the 1,000-step and the 500-step task.
   NWL-2 is still ahead of it on ViT and the 1,000-step task.

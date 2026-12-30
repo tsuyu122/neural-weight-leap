@@ -20,8 +20,8 @@ MAX_OVERHEAD_GROWTH = 0.10
 class NorMuonEMA(NorMuonAdamW):
     """NorMuon with `g_nes = g + momentum * EMA(g)` (bias-corrected), the form NWL-2 uses.
 
-    Reconstruction: the script that produced `normuon_ema_018_25` was never committed, so
-    `eval_nwl25.py` reports how far this control lands from the published number.
+    Same rule as `scripts/original/fineweb_ema_control.py`, which produced `normuon_ema_018_25`:
+    the row-variance EMA is 0.95 and the 0.99 in the run label is Adam's second beta.
     """
 
     @torch.no_grad()
@@ -60,10 +60,11 @@ class NorMuonEMA(NorMuonAdamW):
         return loss
 
 
-def build_normuon_ema(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, beta2=0.99, ns_steps=5) -> NorMuonEMA:
+def build_normuon_ema(model, muon_lr=0.018, adam_lr=0.0025, wd=0.05, adam_beta2=0.99, ns_steps=5) -> NorMuonEMA:
     base = build_normuon_optimizer(model, muon_lr=muon_lr, adam_lr=adam_lr, wd=wd, ns_steps=ns_steps)
     groups = [{"params": g["params"], "use_muon": g["use_muon"]} for g in base.param_groups]
-    return NorMuonEMA(groups, muon_lr=muon_lr, muon_beta2=beta2, muon_wd=wd, adam_lr=adam_lr,
+    return NorMuonEMA(groups, muon_lr=muon_lr, muon_beta2=0.95, muon_wd=wd, adam_lr=adam_lr,
+                      adam_betas=(0.9, adam_beta2),
                       adam_wd=wd, ns_steps=ns_steps)
 
 
