@@ -21,14 +21,16 @@ jobs:
           pip install -e ".[dev]"
       - name: Lint
         run: ruff check .
-      # GitHub runners have no GPU: the CUDA/Triton tests in tests/test_r6_cuda.py are skipped here.
-      # Run them on a CUDA machine with Triton installed before changing nwl/triton_r6/.
+      # GitHub runners have no GPU: the CUDA/Triton tests in tests/test_kernel_cuda.py are skipped here.
+      # Run them on a CUDA machine with Triton installed before changing nwl/kernel/.
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Run legacy (v3) tests
-        run: python -m unittest discover -s legacy/tests -t . -v
+      - name: Run legacy tests
+        run: |
+          python -m unittest discover -s legacy/tests -t . -v
+          python -m unittest discover -s legacy/first_prototype/tests -t . -v
       - name: Run quickstart examples
         run: |
-          python examples/quickstart_nwl1.py
-          python examples/quickstart_nwl2.py
+          python -m legacy.first_prototype.quickstart
+          python examples/quickstart.py
           python -m legacy.examples.quickstart_zeroshot

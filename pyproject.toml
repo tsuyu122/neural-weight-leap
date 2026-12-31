@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "neural-weight-leap"
-version = "2.1.0"
-description = "NWL-2 (1.0M): learned optimizer modulator over Polar-Express NorMuon/Adam, paired with the R6 CUDA-Graph Triton GPU kernel."
+version = "0.0.0"
+description = "Proof of concept: a learned optimizer for PyTorch that modulates Polar-Express NorMuon and Adam updates."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.9"
@@ -34,9 +34,7 @@ ignore = ["E701", "E702", "E741"]
 [tool.ruff.lint.per-file-ignores]
 # Frozen v1-v3 code: kept as it ran.
 "legacy/**" = ["E401", "F401", "F541", "F821", "F841"]
-"nwl/nwl1.py" = ["F841"]
-"run_nwl1.py" = ["F841"]
 # Scripts that put the repository root on sys.path before importing from it.
-"scripts/*nwl25.py" = ["E402"]
+"scripts/*variant.py" = ["E402"]
 # F821 false positive: a closure uses `model`, which is `del`-ed at the end of the function.
-"scripts/run_long_fineweb_v2.py" = ["F821"]
+"scripts/run_long_fineweb.py" = ["F821"]

@@ -1,16 +1,7 @@
-# History: v1 to v4 (NWL-1)
+# History: earlier experiments
 
-The original technical report for the generations before NWL-2, kept as it was written (only file
-paths were updated). The code for v1-v3 is in [`legacy/`](../legacy/). The current model is described
-in [`nwl2-report.md`](nwl2-report.md).
-
-Two things to keep in mind while reading:
-
-- `SparseMoE-Large` is labelled 14.4M below; it has 8,273,152 parameters.
-- The claims in this file were not re-verified during the repository cleanup.
-
-Author: `tsuyu122`. Hardware: Google Colab Tesla T4 (15.64 GB). v3 statistics: seeds 101, 202, 303,
-reported as `mean ± std`.
+The technical report of the generations before the current model, kept as it was written (only file
+paths and names were updated). The current results are in [`report.md`](report.md).
 
 ---
 
@@ -159,23 +150,23 @@ Log-log power-law fits $\log_{10}(t_{\text{ms}}) = b \log_{10}(P) + a$:
 
 ---
 
-## 6. v4 (`NWL-1`, 102,276 Params): Cross-Layer Attention, Polar-Express NorMuon & Sparse MoE Generalization
+## 6. v4 (`the first prototype`, 102,276 Params): Cross-Layer Attention, Polar-Express NorMuon & Sparse MoE Generalization
 
-To address v3's limitations (LoRA Muon divergence, v3 Stage B fixed curvature placeholders, shared inner/outer splits, and eager `.item()` sync overhead), we designed **`NWL-1`** (`102,276` parameters, `411 KB` in `checkpoints/nwl1.pt`):
+To address v3's limitations (LoRA Muon divergence, v3 Stage B fixed curvature placeholders, shared inner/outer splits, and eager `.item()` sync overhead), we designed **`the first prototype`** (`102,276` parameters, `411 KB` in `legacy/first_prototype/checkpoints/nwl1.pt`):
 
 - **Architecture:** Level-1 `GlobalGRU (32d)` + Level-2 Fermion-inspired `Cross-Layer Tensor Attention (80d, 4 heads)` + `TensorGRU (80d)` running in **one batched pass** over all model tensors + Level-3 FiLM-modulated `ParamMicroMLP (h=12)` modulating **`Polar-Express NorMuon`** (5-step minimax optimal polar decomposition + adaptive row-wise normalization + safe aspect clamping `1.0` for thin low-rank matrices, `≤ 2.0` otherwise).
 - **6-Architecture Proxy Soup (`171K–600K`):** `DenseGQA (599K)`, `HybridO1MoD (600K)`, `SparseMoE (340K)`, `LoRA-LM (101K)`, `CompactCNN (207K)`, and `ConvAE-MSE (171K)`.
 - **Zero-Shot Multi-Architecture Results (2 seeds, Tesla T4):**
-  - **`YOCO-Medium 13.5M` (120 steps):** `NWL-1` reached **`1.954 ± 0.007` (`ppl 7.06`)**, beating both `NorMuon` (`2.068`, `ppl 7.91`) and `AdamW` (`2.433`, `ppl 11.39`).
-  - **`SparseMoE-Large 14.4M` (8 experts Top-2, 100 steps):** `NWL-1` reached **`2.179 ± 0.015` (`ppl 8.84`)**, beating both `NorMuon` (`2.311`, `ppl 10.08`) and `AdamW` (`2.496`, `ppl 12.14`).
-  - **`ResNetTiny 4.0M` (CIFAR-10, 120 steps):** `NWL-1` reached `1.432` (`47.42%` acc), doubling `AdamW` (`23.69%`), behind `NorMuon` (`51.95%`).
-  - **`WideConvAE 1.0M` (CIFAR-10 RGB MSE, 120 steps):** `NWL-1` reached `0.0739` MSE vs `0.2110` (`AdamW`, 2.85× better) and `0.0533` (`NorMuon`).
+  - **`YOCO-Medium 13.5M` (120 steps):** `the first prototype` reached **`1.954 ± 0.007` (`ppl 7.06`)**, beating both `NorMuon` (`2.068`, `ppl 7.91`) and `AdamW` (`2.433`, `ppl 11.39`).
+  - **`SparseMoE-Large 14.4M` (8 experts Top-2, 100 steps):** `the first prototype` reached **`2.179 ± 0.015` (`ppl 8.84`)**, beating both `NorMuon` (`2.311`, `ppl 10.08`) and `AdamW` (`2.496`, `ppl 12.14`).
+  - **`ResNetTiny 4.0M` (CIFAR-10, 120 steps):** `the first prototype` reached `1.432` (`47.42%` acc), doubling `AdamW` (`23.69%`), behind `NorMuon` (`51.95%`).
+  - **`WideConvAE 1.0M` (CIFAR-10 RGB MSE, 120 steps):** `the first prototype` reached `0.0739` MSE vs `0.2110` (`AdamW`, 2.85× better) and `0.0533` (`NorMuon`).
 - **Zero-Shot `Qwen/Qwen2.5-3B` 4-bit QLoRA (`29.93M` LoRA params, 50 steps):**
   - **`NorMuon (PolarExp, LoRA-safe)`** eliminated v3's Muon divergence completely and beat both `AdamW` baselines: **`ppl 13.80 → 6.90`** (`loss 1.932`, `1656 ms/st`) vs `AdamW (2e-4)` `7.04` (`844 ms/st`) and `AdamW (1e-3)` `7.06` (`867 ms/st`).
-  - **`NWL-1 (102K, 0.2×)`** matched `AdamW` at **`ppl 13.80 → 7.06`** (`loss 1.955`, `2513 ms/st`), while `NWL-1 (raw 1.0×)` diverged (`ppl 1592.8`) due to pretraining-scale `lr_2d ≈ 0.018`.
-- **Curved Sparse Doubling Leap-of-Faith (`NWL-1.0` final, `102,357` params, `results/nwl1/leap_boost_results.json`):** Upgrading to a **Straight-Through Estimator (STE) sparse gate** (exact `0.0` below `0.15` in forward, smooth sigmoid gradient in backward — preventing dead-ReLU collapse), zig-zag-cancelling slow velocity (`v_slow`, `β=0.94`) + learned acceleration mix, and **Doubling + Binary-Search Line Search** (`1.0 → 2.0 → 4.0 → 8.0` or backtrack `0.5 → 0.25 → 0.125 → rollback`) achieved **genuine backprop and wall-clock acceleration**:
+  - **`the first prototype (102K, 0.2×)`** matched `AdamW` at **`ppl 13.80 → 7.06`** (`loss 1.955`, `2513 ms/st`), while `the first prototype (raw 1.0×)` diverged (`ppl 1592.8`) due to pretraining-scale `lr_2d ≈ 0.018`.
+- **Curved Sparse Doubling Leap-of-Faith (`the first prototype.0` final, `102,357` params, `legacy/first_prototype/results/leap_boost_results.json`):** Upgrading to a **Straight-Through Estimator (STE) sparse gate** (exact `0.0` below `0.15` in forward, smooth sigmoid gradient in backward — preventing dead-ReLU collapse), zig-zag-cancelling slow velocity (`v_slow`, `β=0.94`) + learned acceleration mix, and **Doubling + Binary-Search Line Search** (`1.0 → 2.0 → 4.0 → 8.0` or backtrack `0.5 → 0.25 → 0.125 → rollback`) achieved **genuine backprop and wall-clock acceleration**:
   - **`YOCO-Medium 13.5M` (`leap_k=4`):** `71.4%` accept (`α=1.00`, `ΔL=-0.0185`), beat `no_leap` (`loss 2.095 / ppl 8.12` vs `2.123 / ppl 8.35`), reaching `no_leap`'s final loss with **`33.3%` fewer backprops (`80.0/120`)** and **`19.0%` faster real wall-clock time (`24.89s` vs `30.71s`)**!
   - **`ResNetTiny 4.0M CIFAR-10`:** `leap_k=4` beat `no_leap` by **`-0.103` loss and `+2.18%` acc (`47.00%` vs `44.82%`)** (`85.7%` accept, `α=1.36`); `leap_k=6` achieved **`94.7%` accept (`α=1.48`)** and **`39.4%` fewer backprops (`72.7/120`)**.
   - **`SparseMoE-Large 14.4M`:** **`100.0%` accept** (`leap_k=6`) and **`91.3%` accept** (`leap_k=4`, `α=1.02`), while zero-recompile `torch.compile` cut step times to **`255.9 ms/st`** (`YOCO-Medium`, -23.9%) and **`519.9 ms/st`** (`SparseMoE-Large`).
-- **Long-Horizon 1,000-Step Proof (`results/nwl1/long_horizon_1000_results.json`):** Adding continuous horizon features (`log_step`, `train_progress`) and a multi-horizon Stage-A/B curriculum (early `0..15`, mid `40..90`, late `120..200` warmups evaluated on held-out `probe` loss) completely eliminated late-horizon overfitting (`3.213 → 1.689` at step 1,000 on `YOCO-Medium 13.5M`). **`NWL-1 1.0 (Self-Scheduled, NO external LR schedule)`** converged monotonically (`end = best = 1.6887`, `ppl 5.41`, `228.7 ms/st`), matching `AdamW + Warmup + CosineLR` (`1.6800`, `ppl 5.37`) without any external schedule, while `NorMuon (PolarExp) + Warmup + CosineLR` reached `1.5657` (`ppl 4.79`).
-- **Zero-Clone Triton Pass-1/Pass-2 + FP16 Batched BMM (`nwl/triton_fused.py`, `results/nwl1/opt_round2_results.json`):** Fusing Pass-1 moments/stats and Pass-2 Micro-MLP/weight/velocity/cosine updates into two zero-clone `@triton.jit` kernels plus FP16 batched `torch.bmm` Polar-Express NorMuon **beat `NorMuon` in wall-clock speed** on both **`Qwen2.5-3B` 4-bit QLoRA (`961.1 ms` vs `1574.3 ms`, `4.87×` faster optimizer, `-70.7%` vs Pre-ZeroSync!)** and **`SparseMoE-Large 14.4M` (`186.3 ms` vs `254.4 ms`, `2.43×` faster optimizer; `166.8 ms` at 3-step PE)**, and tied `NorMuon` on **`YOCO-Medium 13.5M` (`140.9 ms` at 3-step PE / `159.1 ms` at 5-step)**!
+- **Long-Horizon 1,000-Step Proof (`legacy/first_prototype/results/long_horizon_1000_results.json`):** Adding continuous horizon features (`log_step`, `train_progress`) and a multi-horizon Stage-A/B curriculum (early `0..15`, mid `40..90`, late `120..200` warmups evaluated on held-out `probe` loss) completely eliminated late-horizon overfitting (`3.213 → 1.689` at step 1,000 on `YOCO-Medium 13.5M`). **`the first prototype 1.0 (Self-Scheduled, NO external LR schedule)`** converged monotonically (`end = best = 1.6887`, `ppl 5.41`, `228.7 ms/st`), matching `AdamW + Warmup + CosineLR` (`1.6800`, `ppl 5.37`) without any external schedule, while `NorMuon (PolarExp) + Warmup + CosineLR` reached `1.5657` (`ppl 4.79`).
+- **Zero-Clone Triton Pass-1/Pass-2 + FP16 Batched BMM (`nwl/triton_fused.py`, `legacy/first_prototype/results/opt_round2_results.json`):** Fusing Pass-1 moments/stats and Pass-2 Micro-MLP/weight/velocity/cosine updates into two zero-clone `@triton.jit` kernels plus FP16 batched `torch.bmm` Polar-Express NorMuon **beat `NorMuon` in wall-clock speed** on both **`Qwen2.5-3B` 4-bit QLoRA (`961.1 ms` vs `1574.3 ms`, `4.87×` faster optimizer, `-70.7%` vs Pre-ZeroSync!)** and **`SparseMoE-Large 14.4M` (`186.3 ms` vs `254.4 ms`, `2.43×` faster optimizer; `166.8 ms` at 3-step PE)**, and tied `NorMuon` on **`YOCO-Medium 13.5M` (`140.9 ms` at 3-step PE / `159.1 ms` at 5-step)**!

@@ -27,7 +27,7 @@ from safetensors.torch import load_file
 from nwl.datasets import load_cifar10, make_cls_fns, make_lm_fns
 from nwl.models import ResNetTiny, YOCOLanguageModel
 from nwl.models_v4 import build_sparse_moe_large
-from nwl.nwl1 import FastLiveNWL1Optimizer, NWL1Editor
+from legacy.first_prototype.model import FastLiveNWL1Optimizer, NWL1Editor
 from nwl.spectral import build_normuon_optimizer
 
 
@@ -166,9 +166,9 @@ def summarize(runs):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--ckpt", type=str, default="checkpoints/nwl1-110k.safetensors")
+    parser.add_argument("--ckpt", type=str, default="legacy/first_prototype/checkpoints/nwl1-110k.safetensors")
     parser.add_argument("--tag", type=str, default="nwl1_v10")
-    parser.add_argument("--out", type=str, default="results/nwl15/ablation_v10.json")
+    parser.add_argument("--out", type=str, default="legacy/first_prototype/results5/ablation_v10.json")
     parser.add_argument("--data-dir", type=str, default=os.environ.get("NWL_DATA_DIR", "data"))
     parser.add_argument("--seeds", type=str, default="101,202,303")
     args = parser.parse_args()

@@ -7,7 +7,7 @@ Pure weight-parameterized (no BatchNorm) modern architectures covering:
   3. SparseMoETransformer   — Sparse MoE (Top-2 routing, per-expert tensors + router)
   4. LoRAAdaptedLM          — Frozen base LM + trainable rank-16 LoRA adapters (thin matrices!)
 
-Both small proxy sizes (~0.8M–2.0M) for fast NWL-1-110K meta-training AND
+Both small proxy sizes (~0.8M–2.0M) for fast the first prototype-110K meta-training AND
 scaled unseen sizes (~8.27M SparseMoE-Large) for zero-shot evaluation!
 """
 

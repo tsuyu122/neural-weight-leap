@@ -1,5 +1,5 @@
 """The NorMuon EMA-momentum control (`normuon_ema_018_25`, 4.5599) of
-`results/nwl2/fineweb_3000_ema_ablation.json`, 2026-12-27, Tesla T4.
+`results/nwl/fineweb_3000_ema_ablation.json`, 2026-12-27, Tesla T4.
 
 Recovered from the Colab session history. Only changes: imports renamed from `src` to `nwl`, the
 tarball unpacking removed and `/content/` paths made relative. Note that the

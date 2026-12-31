@@ -1,5 +1,5 @@
 """
-NWL-2 Dataset Helpers (`nwl/data_v2.py`)
+NWL Dataset Helpers (`nwl/data_v2.py`)
 ========================================
 Adds real pretraining text streams (FineWeb-Edu sample cached cleanly as bytes
 or GPT-2 BPE tokens) plus unseen Alice in Wonderland and synthetic quadratic

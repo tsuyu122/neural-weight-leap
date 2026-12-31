@@ -1,7 +1,7 @@
 """
-NWL-2 Second-Generation Architectures (`nwl/models_v2.py`)
+NWL Second-Generation Architectures (`nwl/models_v2.py`)
 ==========================================================
-Pure weight-parameterized (no BatchNorm) modern architectures for NWL-2
+Pure weight-parameterized (no BatchNorm) modern architectures for NWL
 meta-training, generalization benchmarks, and long-horizon validation:
   1. LlamaMini / Llama-35M — RoPE + SwiGLU + RMSNorm + SDPA causal decoder LM
   2. ViTTiny               — Patch-4 Vision Transformer (RMSNorm + SwiGLU + SDPA)

@@ -1,0 +1,103 @@
+{
+  "gpu": "Tesla T4",
+  "unit_tests_passed": true,
+  "unit_tests_sec": 14.8,
+  "benchmarks": {
+    "YOCO-Medium-13.5M": {
+      "vocab": 256,
+      "bs": 16,
+      "seq_len": 128,
+      "grad_accum": 1,
+      "steps": 30,
+      "n_params": 13572864,
+      "adamw": {
+        "total_ms": 30.65,
+        "opt_ms": 4.99,
+        "peak_vram_mb": 529.5,
+        "loss_start": 5.7239,
+        "loss_end": 5.5808,
+        "graph_captures": null
+      },
+      "nwl_ck_5st": {
+        "total_ms": 43.33,
+        "opt_ms": 10.72,
+        "peak_vram_mb": 702.8,
+        "loss_start": 5.7239,
+        "loss_end": 5.6703,
+        "graph_captures": 1
+      },
+      "nwl_ck_3st": {
+        "total_ms": 41.19,
+        "opt_ms": 8.79,
+        "peak_vram_mb": 703.2,
+        "loss_start": 5.7239,
+        "loss_end": 5.6718,
+        "graph_captures": 1
+      }
+    },
+    "SparseMoE-Large-8.27M": {
+      "vocab": 256,
+      "bs": 16,
+      "seq_len": 64,
+      "grad_accum": 1,
+      "steps": 30,
+      "n_params": 8273152,
+      "adamw": {
+        "total_ms": 122.92,
+        "opt_ms": 3.68,
+        "peak_vram_mb": 216.8,
+        "loss_start": 5.7171,
+        "loss_end": 5.5701,
+        "graph_captures": null
+      },
+      "nwl_ck_5st": {
+        "total_ms": 164.48,
+        "opt_ms": 11.37,
+        "peak_vram_mb": 310.5,
+        "loss_start": 5.7171,
+        "loss_end": 5.6657,
+        "graph_captures": 1
+      },
+      "nwl_ck_3st": {
+        "total_ms": 136.35,
+        "opt_ms": 9.48,
+        "peak_vram_mb": 326.3,
+        "loss_start": 5.7171,
+        "loss_end": 5.6634,
+        "graph_captures": 1
+      }
+    },
+    "Llama-32M-FineWeb": {
+      "vocab": 50257,
+      "bs": 8,
+      "seq_len": 256,
+      "grad_accum": 4,
+      "steps": 20,
+      "n_params": 31888128,
+      "adamw": {
+        "total_ms": 300.11,
+        "opt_ms": 11.35,
+        "peak_vram_mb": 2283.8,
+        "loss_start": 10.9007,
+        "loss_end": 10.9265,
+        "graph_captures": null
+      },
+      "nwl_ck_5st": {
+        "total_ms": 304.44,
+        "opt_ms": 15.69,
+        "peak_vram_mb": 2436.6,
+        "loss_start": 10.9007,
+        "loss_end": 10.917,
+        "graph_captures": 1
+      },
+      "nwl_ck_3st": {
+        "total_ms": 302.51,
+        "opt_ms": 13.87,
+        "peak_vram_mb": 2437.1,
+        "loss_start": 10.9007,
+        "loss_end": 10.9123,
+        "graph_captures": 1
+      }
+    }
+  }
+}

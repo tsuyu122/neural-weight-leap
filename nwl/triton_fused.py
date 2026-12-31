@@ -1,7 +1,7 @@
 """
-R5 Fused GPU Execution Kernel for NWL-1 1.0 (`nwl/triton_fused.py`)
+R5 Fused GPU Execution Kernel for the first prototype 1.0 (`nwl/triton_fused.py`)
 ===================================================================
-The **R5** Triton engine executes NWL-1 at near-hardware roofline speed on GPU:
+The **R5** Triton engine executes the first prototype at near-hardware roofline speed on GPU:
   1) `triton_flat_pass1_moments_stats` (1 global launch across ALL tensors):
      - updates FP16 quantized `m1, m2` and FP32 `v` in-place via zero-copy flat buffers
      - computes per-tensor stats (`w_sq`, `g_sq`, `m1_bc_sq`, `g_max`, `gz_count`)
