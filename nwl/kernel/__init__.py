@@ -17,7 +17,7 @@ Extends R5.1 with zero extra kernel launches:
 The `@triton.jit` kernels live in `kernels.py`; this module holds the host-side code and the
 `KERNEL_*` runtime switches.
 
-kernel-opt (measured on Tesla T4, see _temp/ck_opt_results.json):
+kernel-opt (measured on Tesla T4, see results/nwl/kernel_runtime_results.json):
   - Pass-2 `cw` kernel: Micro-MLP weights passed as 277 scalar kernel args (constant bank) instead
     of ~300 per-thread scalar loads; BLOCK 512 / 4 warps. Bit-identical dW to the original kernel.
   - Polar Express: tall matrices iterate in Gram form with transposed views (no copies); fused

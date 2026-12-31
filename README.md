@@ -31,16 +31,22 @@ Loss at the end of training, lower is better. NWL runs with `lr_mult=1.0`; the b
 cosine schedule. Measured on a Tesla T4. YOCO is a small decoder-decoder language model after
 [You Only Cache Once](https://arxiv.org/abs/2405.05254).
 
-| Task | Steps | Seeds | AdamW | Strongest baseline on record | NWL |
+| Task | Steps | Seeds | AdamW | Strongest baseline with raw data | NWL |
 |---|---:|---:|---:|---:|---:|
 | Llama-32M, FineWeb-Edu | 3,000 | 1 | 5.2632 | **4.5599** (NorMuon, EMA momentum, wd=0.05) | 4.6478 |
 | Qwen2.5-3B QLoRA, best loss | 80 | 1 | **2.2176** | AdamW | 2.2189 (`total_steps=None`) |
-| YOCO 13.5M, TinyShakespeare | 1,000 | 2 | 1.7118 | 1.7581 (NorMuon) | **1.5909** |
+| YOCO 13.5M, TinyShakespeare | 1,000 | 2 | 1.7118 | AdamW (NorMuon: 1.7581) | **1.5909** |
 | ViT-Tiny, CIFAR-10 | 120 | 3 | 1.7657 | 1.5578 (NorMuon) | **1.5346** |
 | YOCO 13.5M, Alice | 150 | 3 | 2.2783 | **1.6482** (NorMuon) | 1.7814 |
 | SparseMoE 8.27M, Alice | 120 | 3 | 2.3452 | **2.0106** (NorMuon) | 2.2382 |
 | SparseMoE 8.27M, TinyShakespeare | 500 | 2 (AdamW 1) | 2.0843 | **1.7991** (NorMuon) | 1.8937 |
 | ResNetTiny 4.0M, CIFAR-10 | 120 | 3 | 2.0284 | **1.2423** (NorMuon) | 1.3103 |
+
+Stronger NorMuon baselines were reported for the last six rows, but their raw files are missing, so
+they are not in the table. With cosine at 0.018 it reached 1.6102 on YOCO TinyShakespeare, 1.5426 on
+ViT, 1.7838 on SparseMoE TinyShakespeare and 1.2336 on ResNet; at a fixed 0.015 it reached 1.6171 and
+1.9390 on YOCO and SparseMoE, Alice. Against those, NWL is ahead only on YOCO TinyShakespeare (by
+1.2%) and ViT (by 0.5%).
 
 In the FineWeb-Edu run, classic NorMuon reached 4.8225. The QLoRA difference and the ViT difference
 are too small to call. The released checkpoint was trained by
